@@ -335,7 +335,7 @@ function pauseBlock(card) {
       <button class="text-button" data-action="delete-pause" data-card="${card.id}" data-pause="${pause.id}">Entfernen</button></li>`;
   }).join("");
   const pauseCount = (card.pauses || []).length;
-  const pauseTitle = pauseCount ? `Pausen-Feld · ${pauseCount} ${pauseCount === 1 ? "Pause" : "Pausen"}` : "Pausen-Feld";
+  const pauseTitle = pauseCount === 1 ? "1 Stillegung" : pauseCount > 1 ? `${pauseCount} Stilllegungen` : "Stillegung";
   return `<details class="panel fold" ${pauseCount ? "open" : ""}>
     <summary>${pauseTitle}</summary>
     <form data-form="pause" data-card="${card.id}">
@@ -348,7 +348,7 @@ function pauseBlock(card) {
     <p class="muted" data-pause-preview>${escapeHtml(pauseSummary(start, weeks, endDate))}</p>
     <label>Grund</label><input name="reason" list="reasons" placeholder="verletzt oder schwanger" required>
     <datalist id="reasons"><option value="verletzt"><option value="schwanger"></datalist>
-    <button class="secondary" type="submit">Pause eintragen</button>
+    <button class="secondary" type="submit">Stillegung eintragen</button>
     <ul class="terms">${rows}</ul>
     </form>
   </details>`;
@@ -436,7 +436,7 @@ function historyBlock(cards) {
   return `<section class="panel"><h2>Abgeschlossene Karten</h2><ul class="history-links">${cards.map((card) => {
     const open = expandedCardId === card.id;
     const visits = db.attendances.filter((item) => item.cardId === card.id && !item.pendingNext);
-    const endLabel = { renewed: "verlängert", expired: "abgelaufen", ended: "beendet ohne Abbuchung" }[card.closed.reason] || "abgeschlossen";
+    const endLabel = { renewed: "verlängert", expired: "abgelaufen", ended: "gekündigt" }[card.closed.reason] || "abgeschlossen";
     return `<li><button class="card-link" data-action="expand" data-id="${card.id}" aria-expanded="${open}">Start KW ${card.startWeek}/${card.startYear} · ${endLabel}</button>
       ${open ? `<h2 style="margin-top:14px">Termine</h2><ul class="terms">${visitItems(visits, card)}</ul>${card.note ? `<p class="muted">${escapeHtml(card.note)}</p>` : ""}` : ""}</li>`;
   }).join("")}</ul></section>`;
@@ -616,7 +616,7 @@ function savePause(cardId, data) {
     weeks = inclusiveWeeks(start, fromYMD(year, month, day));
   }
   if (weeks == null) {
-    dialog = { title: "Pause", body: "Das Enddatum liegt vor dem Beginn.", confirm: "Verstanden", onSubmit: () => { dialog = null; render(); } };
+    dialog = { title: "Stillegung", body: "Das Enddatum liegt vor dem Beginn.", confirm: "Verstanden", onSubmit: () => { dialog = null; render(); } };
     render();
     return;
   }
@@ -627,7 +627,7 @@ function savePause(cardId, data) {
     reason: String(data.get("reason") || ""),
   });
   if (result.error) {
-    dialog = { title: "Pause", body: result.error, confirm: "Verstanden", onSubmit: () => { dialog = null; render(); } };
+    dialog = { title: "Stillegung", body: result.error, confirm: "Verstanden", onSubmit: () => { dialog = null; render(); } };
     render();
     return;
   }

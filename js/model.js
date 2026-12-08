@@ -407,7 +407,7 @@ export function setPause(state, cardId, pause) {
   if (!candidate.reason || candidate.weeks < 1) return { state: next, error: "Dauer und Grund werden gebraucht." };
   const others = (card.pauses || []).filter((item) => item.id !== candidate.id);
   const overlap = others.some((item) => rangesOverlap(item, candidate));
-  if (overlap) return { state: next, error: "Die Pause überschneidet sich mit einer anderen Pause." };
+  if (overlap) return { state: next, error: "Die Stillegung überschneidet sich mit einer anderen." };
   card.pauses = [...others, candidate];
   normalizeCard(next, card);
   return { state: next, error: "" };
