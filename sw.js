@@ -1,12 +1,12 @@
-const CACHE = "yogakarte-v8";
+const CACHE = "yogakarte-v9";
 const FILES = [
   "./",
   "./index.html",
   "./styles.css?v=7",
   "./app.js",
   "./manifest.webmanifest",
-  "./icon-180.png",
-  "./icon-512.png",
+  "./icon-180.png?v=2",
+  "./icon-512.png?v=2",
   "./js/isoWeek.js",
   "./js/model.js",
   "./js/stats.js",
