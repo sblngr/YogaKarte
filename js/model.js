@@ -497,15 +497,21 @@ function weekFromIsoDate(iso) {
   return fromYMD(year, month, day);
 }
 
+export function paymentUndoTarget(state, openCardId) {
+  const card = state.cards.find((item) => item.id === openCardId);
+  if (!card || card.closed || card.imported) return null;
+  if ((card.pauses || []).length) return null;
+  if (Number.isInteger(card.recordedVisits) && card.recordedVisits > 0) return null;
+  if (state.attendances.some((item) => item.cardId === card.id)) return null;
+  return state.cards.find((item) => item.closed?.successorId === card.id) || null;
+}
+
 export function undoPayment(state, cardId) {
   const next = clone(state);
   const card = next.cards.find((item) => item.id === cardId);
   if (!card?.closed?.successorId) return next;
   const successor = next.cards.find((item) => item.id === card.closed.successorId);
-  if (!successor || successor.closed) return next;
-  const used = next.attendances.some((item) => item.cardId === successor.id);
-  const paused = (successor.pauses || []).length > 0;
-  if (used || paused) return next;
+  if (!successor || paymentUndoTarget(next, successor.id)?.id !== card.id) return next;
   next.cards = next.cards.filter((item) => item.id !== successor.id);
   card.closed = null;
   normalizeCard(next, card);

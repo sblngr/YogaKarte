@@ -17,6 +17,7 @@ import {
   setPause,
   toggleAttendance,
   toggleAusfall,
+  paymentUndoTarget,
   undoCancellation,
   undoPayment,
   visibleParticipants,
@@ -141,6 +142,25 @@ test("10. Teilnahme bucht ab, weitere Termine sind vorgemerkt", () => {
   const undone = undoPayment(exactState, exact.card.id);
   assert.equal(undone.cards.some((item) => item.id === exactCard.closed.successorId), false);
   assert.equal(undone.cards.find((item) => item.id === exact.card.id).closed, null);
+});
+
+test("eine aus der Tabelle übernommene Folgekarte ist keine Zahlungsbestätigung", () => {
+  const state = emptyState();
+  state.participants.push({
+    id: "p1", firstName: "Nora", lastName: "Import", payment: "lastschrift", rhythm: "mi", startYear: 2025, startWeek: 10, archived: false,
+  });
+  state.cards.push({
+    id: "old", participantId: "p1", startYear: 2025, startWeek: 10, pauses: [], cancelled: null, deferredCancellation: null,
+    closed: { reason: "renewed", successorId: "open" }, imported: true, recordedVisits: 10,
+  });
+  state.cards.push({
+    id: "open", participantId: "p1", startYear: 2026, startWeek: 2, pauses: [], cancelled: null, deferredCancellation: null,
+    closed: null, imported: true, recordedVisits: 5,
+  });
+  assert.equal(paymentUndoTarget(state, "open"), null);
+  const kept = undoPayment(state, "old");
+  assert.equal(kept.cards.length, 2);
+  assert.equal(kept.cards.find((card) => card.id === "old").closed.successorId, "open");
 });
 
 test("Kündigung vor dem Marker verhindert die Folgekarte", () => {

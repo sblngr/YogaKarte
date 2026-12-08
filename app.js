@@ -20,6 +20,7 @@ import {
   successorOf,
   toggleAttendance,
   toggleAusfall,
+  paymentUndoTarget,
   undoCancellation,
   undoPayment,
   updateCardStart,
@@ -296,7 +297,7 @@ function progressBlock(person, card, evaluation) {
   const line = statusLine(person, card, evaluation);
   const visits = db.attendances.filter((item) => item.cardId === card.id && !item.pendingNext);
   const pending = db.attendances.filter((item) => item.cardId === card.id && item.pendingNext);
-  const canUndo = card.closed == null && successorReady(card);
+  const canUndo = paymentUndoTarget(db, card.id);
   return `<section class="panel">
     <strong>${evaluation.attendanceCount} von 10 · ${runtimeLabel(evaluation.countedWeeks)}</strong>
     <p class="muted">${line ? escapeHtml(line) : "Karte läuft"}</p>
@@ -314,13 +315,6 @@ function progressBlock(person, card, evaluation) {
       ${(card.cancelled || card.deferredCancellation) && !card.closed ? `<button class="secondary" data-action="undo-cancel" data-id="${card.id}">Kündigung zurücknehmen</button>` : ""}
     </div>
   </section>`;
-}
-
-function successorReady(card) {
-  const previous = db.cards.find((item) => item.closed?.successorId === card.id);
-  if (!previous || card.closed || card.pauses.length) return null;
-  if (db.attendances.some((item) => item.cardId === card.id)) return null;
-  return previous;
 }
 
 function pauseBlock(card) {
