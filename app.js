@@ -266,7 +266,7 @@ function statsView() {
     <label>Kalenderjahr</label>
     <select data-action="stat-year">${years.map((year) => `<option value="${year}" ${year === statYear ? "selected" : ""}>${year}</option>`).join("") || `<option value="${statYear}">${statYear}</option>`}</select>
     <div class="stat-card"><strong>${soldCards(db, statYear).length}</strong><div class="muted">verkaufte Karten, laufende mitgezählt</div></div>
-    <div class="stat-card"><strong>${average ? `${average.average.toLocaleString("de-DE")} Wochen` : "–"}</strong><div class="muted">durchschnittliche Einlösung${average ? `, ${average.count} Karten` : ""}</div></div>
+    <div class="stat-card"><strong>${average ? `${average.average.toLocaleString("de-DE")} Wochen` : "–"}</strong><div class="muted">durchschnittliche Einlösung${average ? `, ${average.count} ${average.count === 1 ? "Karte" : "Karten"}` : ""}</div></div>
     <div class="stat-card"><strong>${fresh.length} Neuzugänge</strong><ul class="terms">${fresh.map((person) => `<li>${escapeHtml(personName(person))}, Start KW ${person.startWeek}</li>`).join("") || "<li>Keine</li>"}</ul></div>
     <div class="stat-card"><strong>${stops.length} Kündigungen</strong><ul class="terms">${stops.map((row) => `<li>${escapeHtml(personName(row.person))}${row.week ? `, KW ${row.week}` : ""}</li>`).join("") || "<li>Keine</li>"}</ul></div>
     <div class="stat-card"><strong>Ausgefallene Wochen</strong><p class="muted">${drops.map((item) => `KW ${item.week}`).join(", ") || "Keine ganze Woche"}</p></div>`;
@@ -335,7 +335,7 @@ function pauseBlock(card) {
       <button class="text-button" data-action="delete-pause" data-card="${card.id}" data-pause="${pause.id}">Entfernen</button></li>`;
   }).join("");
   const pauseCount = (card.pauses || []).length;
-  const pauseTitle = pauseCount === 1 ? "1 Stillegung" : pauseCount > 1 ? `${pauseCount} Stilllegungen` : "Stillegung";
+  const pauseTitle = pauseCount === 1 ? "1 Stillegung" : pauseCount > 1 ? `${pauseCount} Stillegungen` : "Stillegung";
   return `<details class="panel fold" ${pauseCount ? "open" : ""}>
     <summary>${pauseTitle}</summary>
     <form data-form="pause" data-card="${card.id}">
