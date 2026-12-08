@@ -481,6 +481,11 @@ function historyBlock(cards) {
 
 function settingsView() {
   return `${top("Einstellungen")}
+    <div class="panel">
+      <h2>Excel per E-Mail</h2>
+      <p class="muted">Erzeugt Laufzeiten, die Jahresblätter und Statistik. Im Teilen-Menü Mail wählen.</p>
+      <div class="row-actions"><button class="primary" data-action="excel">Excel teilen</button></div>
+    </div>
     <form class="panel" data-form="settings">
       <h2>Stunden und Preis</h2>
       <label>Kartenpreis in Euro</label>
@@ -500,11 +505,6 @@ function settingsView() {
       <p class="muted">Übernimmt Laufzeiten und die Jahresblätter ab 2022. Gespeichert wird nur, was in der Tabelle steht: Karte, Stundenanzahl, Notiz und Urlaubswochen. Einzelne Termine legt die App dabei nicht an.</p>
       <label>Excel-Datei wählen</label><input type="file" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/octet-stream" data-action="import-excel">
       ${notice ? `<p>${escapeHtml(notice)}</p>` : ""}
-    </div>
-    <div class="panel">
-      <h2>Excel per E-Mail</h2>
-      <p class="muted">Erzeugt Laufzeiten, die Jahresblätter und Statistik. Im Teilen-Menü Mail wählen.</p>
-      <div class="row-actions"><button class="primary" data-action="excel">Excel teilen</button></div>
     </div>`;
 }
 
