@@ -21,6 +21,7 @@ import {
   startFreshCard,
   statusLine,
   successorOf,
+  anzahlKw,
   toggleAttendance,
   toggleAusfall,
   paymentUndoTarget,
@@ -463,14 +464,17 @@ function archiveView() {
     </article>`;
   }).join("");
   return `<header class="top"><h1>Archiv</h1></header>
-    <button class="back" data-action="back">Zurück</button>
+    <button class="back" data-action="archive-back">Zurück</button>
     <p class="muted intro">Hier liegen archivierte Teilnehmer. Ein Tipp zeigt die Karten und Termine. Löschen entfernt die Person vollständig.</p>
     <div class="list">${rows || `<div class="panel"><p>Niemand ist archiviert.</p></div>`}</div>`;
 }
 
 function historyBlock(cards) {
   if (!cards.length) return "";
-  return `<section class="panel"><h2>Abgeschlossene Karten</h2><ul class="history-links">${cards.map((card) => {
+  const runtimes = cards.map((card) => anzahlKw(card, successorOf(db, card))).filter((weeks) => weeks != null);
+  const average = runtimes.length ? Math.round((runtimes.reduce((sum, weeks) => sum + weeks, 0) / runtimes.length) * 10) / 10 : null;
+  const averageLine = average == null ? "" : `<p class="muted">Durchschnittliche Laufzeit ${average.toLocaleString("de-DE")} Wochen${runtimes.length < cards.length ? `, aus ${runtimes.length} verlängerten ${runtimes.length === 1 ? "Karte" : "Karten"}` : ""}</p>`;
+  return `<section class="panel"><h2>Abgeschlossene Karten</h2>${averageLine}<ul class="history-links">${cards.map((card) => {
     const open = expandedCardId === card.id;
     const visits = db.attendances.filter((item) => item.cardId === card.id && !item.pendingNext);
     const endLabel = { renewed: "verlängert", expired: "abgelaufen", ended: "gekündigt" }[card.closed.reason] || "abgeschlossen";
@@ -731,6 +735,10 @@ app.addEventListener("click", (event) => {
     screen = "detail";
   }
   if (action === "back") screen = returnScreen;
+  if (action === "archive-back") {
+    screen = "week";
+    returnScreen = "week";
+  }
   if (action === "archive-list") screen = "archive";
   if (action === "settings") screen = "settings";
   if (action === "add") openNewParticipant();
