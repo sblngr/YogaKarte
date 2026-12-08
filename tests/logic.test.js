@@ -74,6 +74,8 @@ test("Namen stehen nach Vornamen", () => {
   }
   assert.deepEqual(visibleParticipants(state, { year: 2026, week: 50 }).map((row) => row.person.firstName + " " + row.person.lastName), ["Anna Adler", "Anna Müller", "Clara Zorn"]);
   assert.equal(compareFirstName({ firstName: "Änne", lastName: "A" }, { firstName: "Bea", lastName: "B" }) < 0, true);
+  state.participants.find((person) => person.firstName === "Anna" && person.lastName === "Adler").rhythm = "garnicht";
+  assert.deepEqual(visibleParticipants(state, { year: 2026, week: 50 }).map((row) => row.person.lastName), ["Müller", "Zorn", "Adler"]);
 });
 
 test("ISO-Wochen über den Jahreswechsel und KW 53", () => {

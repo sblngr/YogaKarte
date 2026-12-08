@@ -281,7 +281,7 @@ export function visibleParticipants(state, asOf) {
       const evaluation = card ? evaluateCard(state, card, asOf) : null;
       return { person, card, evaluation };
     })
-    .sort((a, b) => compareFirstName(a.person, b.person));
+    .sort((a, b) => (a.person.rhythm === "garnicht") - (b.person.rhythm === "garnicht") || compareFirstName(a.person, b.person));
 }
 
 export function slotCancelled(state, year, week, slotId) {

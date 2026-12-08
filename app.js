@@ -173,7 +173,7 @@ function weekView() {
       ${whole ? "" : `<button class="outline" data-action="ausfall-slot" aria-pressed="${slotOff}" aria-label="${slotOff ? "Termin findet statt" : "Dieser Termin fällt aus"}">${slotOff ? "Termin findet statt" : "Termin entfällt"}</button>`}
     </div>
     ${whole ? `<p class="ausfall-note">Diese Woche fällt aus und zählt nicht zur Laufzeit.</p>` : ""}
-    ${slotOff && !whole ? `<p class="ausfall-note">Dieser Termin fällt aus. Die Kalenderwoche zählt weiter.</p>` : ""}
+    ${slotOff && !whole ? `<p class="ausfall-note">Dieser Termin fällt aus.</p>` : ""}
     <p class="section-label">${rows.length} Teilnehmer · ${presentCount} anwesend</p>
     <div class="list">${list}</div>`;
 }
@@ -301,8 +301,9 @@ function detailView() {
     <button class="back" data-action="back">Zurück</button>
     <h2 class="person-title">${escapeHtml(personName(person))}</h2>
     ${evaluation ? progressBlock(person, card, evaluation) : ""}
-    <form class="panel" data-form="person">
-      <h2>Daten</h2>
+    <details class="panel fold">
+    <summary>Daten</summary>
+    <form data-form="person">
       <div class="grid-2">
         <div><label>Vorname</label><input name="firstName" value="${escapeHtml(person.firstName)}" required></div>
         <div><label>Nachname</label><input name="lastName" value="${escapeHtml(person.lastName)}" required></div>
@@ -314,6 +315,7 @@ function detailView() {
       ${card && !card.closed ? `<div class="grid-2"><div><label>Start-KW</label><input name="startWeek" type="number" min="1" max="53" value="${card.startWeek}"></div><div><label>Startjahr</label><input name="startYear" type="number" value="${card.startYear}"></div></div>` : `<p class="muted">Start KW ${person.startWeek}/${person.startYear}</p>`}
       <div class="form-actions"><button class="primary" type="submit">Speichern</button></div>
     </form>
+    </details>
     ${card ? pauseBlock(card) : ""}
     ${historyBlock(history)}
     <div class="row-actions page-actions">
