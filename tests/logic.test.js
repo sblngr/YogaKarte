@@ -6,6 +6,7 @@ import {
   archiveParticipant,
   cancelCard,
   closeEndedCard,
+  compareFirstName,
   confirmPayment,
   emptyState,
   evaluateCard,
@@ -52,6 +53,17 @@ function attend(state, personId, count, start = { year: 2026, week: 10 }) {
   }
   return next;
 }
+
+test("Namen stehen nach Vornamen", () => {
+  const state = emptyState();
+  state.settings.ready = true;
+  for (const [firstName, lastName] of [["Clara", "Zorn"], ["Anna", "Müller"], ["Anna", "Adler"]]) {
+    state.participants.push({ id: firstName + lastName, firstName, lastName, payment: "lastschrift", rhythm: "mi", startYear: 2026, startWeek: 10, archived: false });
+    state.cards.push({ id: "c-" + firstName + lastName, participantId: firstName + lastName, startYear: 2026, startWeek: 10, pauses: [], cancelled: null, deferredCancellation: null, closed: null });
+  }
+  assert.deepEqual(visibleParticipants(state, { year: 2026, week: 50 }).map((row) => row.person.firstName + " " + row.person.lastName), ["Anna Adler", "Anna Müller", "Clara Zorn"]);
+  assert.equal(compareFirstName({ firstName: "Änne", lastName: "A" }, { firstName: "Bea", lastName: "B" }) < 0, true);
+});
 
 test("ISO-Wochen über den Jahreswechsel und KW 53", () => {
   assert.deepEqual(fromYMD(2026, 1, 1), { year: 2026, week: 1 });

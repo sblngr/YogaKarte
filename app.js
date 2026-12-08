@@ -5,6 +5,7 @@ import {
   archiveParticipant,
   cancelCard,
   closeEndedCard,
+  compareFirstName,
   confirmPayment,
   currentCard,
   emptyState,
@@ -379,7 +380,7 @@ function syncPauseFields(form, source) {
 }
 
 function archiveView() {
-  const people = db.participants.filter((person) => person.archived);
+  const people = db.participants.filter((person) => person.archived).sort(compareFirstName);
   const rows = people.map((person) => {
     const cards = db.cards.filter((card) => card.participantId === person.id);
     const summary = cards.map((card) => `${card.closed ? "abgeschlossen" : "laufend"}, Start KW ${card.startWeek}/${card.startYear}`).join(", ") || "keine Karte";

@@ -1,5 +1,5 @@
 import { compare } from "./isoWeek.js";
-import { anzahlKw, evaluateCard, successorOf } from "./model.js";
+import { anzahlKw, compareFirstName, evaluateCard, successorOf } from "./model.js";
 
 export function yearsInState(state) {
   const years = new Set();
@@ -35,7 +35,7 @@ export function newcomers(state, year) {
   return state.participants
     .filter((person) => person.startYear === year)
     .slice()
-    .sort((a, b) => `${a.lastName}${a.firstName}`.localeCompare(`${b.lastName}${b.firstName}`, "de"));
+    .sort(compareFirstName);
 }
 
 export function cancellations(state, year) {
@@ -49,7 +49,7 @@ export function cancellations(state, year) {
       rows.push({ person, card, week: card.deferredCancellation.week, year: card.deferredCancellation.year });
     }
   }
-  return rows.sort((a, b) => (a.week ?? 99) - (b.week ?? 99) || a.person.lastName.localeCompare(b.person.lastName, "de"));
+  return rows.sort((a, b) => compareFirstName(a.person, b.person) || (a.week ?? 99) - (b.week ?? 99));
 }
 
 export function droppedWeeks(state, year) {
@@ -67,7 +67,7 @@ export function finishedCards(state, year, asOf) {
     .sort((a, b) => {
       const pa = state.participants.find((item) => item.id === a.participantId);
       const pb = state.participants.find((item) => item.id === b.participantId);
-      const byName = `${pa?.lastName || ""} ${pa?.firstName || ""}`.localeCompare(`${pb?.lastName || ""} ${pb?.firstName || ""}`, "de");
+      const byName = compareFirstName(pa || { firstName: "", lastName: "" }, pb || { firstName: "", lastName: "" });
       if (byName) return byName;
       return compare({ year: a.startYear, week: a.startWeek }, { year: b.startYear, week: b.startWeek });
     });

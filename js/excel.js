@@ -1,6 +1,7 @@
 import { formatWeek, weeksInYear } from "./isoWeek.js";
 import {
   anzahlKw,
+  compareFirstName,
   evaluateCard,
   excludedKeys,
   extensionWeeks,
@@ -83,7 +84,7 @@ export function laufzeitenSheet(state, asOf) {
     .sort((a, b) => {
       const pa = personOf(state, a);
       const pb = personOf(state, b);
-      return `${pa.lastName} ${pa.firstName}`.localeCompare(`${pb.lastName} ${pb.firstName}`, "de");
+      return compareFirstName(pa, pb);
     });
   const rows = [header];
   open.forEach((card, index) => {

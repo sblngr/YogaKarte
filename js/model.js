@@ -264,6 +264,12 @@ export function currentCard(state, participantId, asOf) {
   );
 }
 
+export function compareFirstName(a, b) {
+  const byFirst = a.firstName.localeCompare(b.firstName, "de", { sensitivity: "base" });
+  if (byFirst) return byFirst;
+  return a.lastName.localeCompare(b.lastName, "de", { sensitivity: "base" });
+}
+
 export function visibleParticipants(state, asOf) {
   return state.participants
     .filter((person) => !person.archived)
@@ -272,17 +278,7 @@ export function visibleParticipants(state, asOf) {
       const evaluation = card ? evaluateCard(state, card, asOf) : null;
       return { person, card, evaluation };
     })
-    .sort((a, b) => {
-      const rank = (row) => {
-        if (!row.evaluation) return 3;
-        if (row.evaluation.hint && !row.evaluation.paused) return 0;
-        if (row.evaluation.phase === "endedNoCharge") return 2;
-        return 1;
-      };
-      const byRank = rank(a) - rank(b);
-      if (byRank) return byRank;
-      return `${a.person.lastName} ${a.person.firstName}`.localeCompare(`${b.person.lastName} ${b.person.firstName}`, "de");
-    });
+    .sort((a, b) => compareFirstName(a.person, b.person));
 }
 
 export function slotCancelled(state, year, week, slotId) {
