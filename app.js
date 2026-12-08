@@ -279,7 +279,8 @@ function detailView() {
   const card = currentCard(db, person.id, asOf()) || db.cards.filter((item) => item.participantId === person.id).at(-1);
   const evaluation = card && !card.closed ? evaluateCard(db, card, asOf()) : null;
   const history = db.cards.filter((item) => item.participantId === person.id && item.closed);
-  return `<button class="back" data-action="back">Zurück</button>
+  return `<header class="top"><h1>Teilnehmer</h1></header>
+    <button class="back" data-action="back">Zurück</button>
     <form class="panel" data-form="person">
       <div class="grid-2">
         <div><label>Vorname</label><input name="firstName" value="${escapeHtml(person.firstName)}" required></div>
@@ -434,8 +435,8 @@ function archiveView() {
       </div>
     </article>`;
   }).join("");
-  return `<button class="back" data-action="back">Zurück</button>
-    <header class="top"><h1>Archiv</h1></header>
+  return `<header class="top"><h1>Archiv</h1></header>
+    <button class="back" data-action="back">Zurück</button>
     <p class="muted" style="margin-bottom:12px">Hier liegen archivierte Teilnehmer. Ein Tipp zeigt die Karten und Termine. Löschen entfernt die Person vollständig.</p>
     ${rows || `<div class="panel"><p>Niemand ist archiviert.</p></div>`}`;
 }

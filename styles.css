@@ -35,6 +35,7 @@ h1, h2, p { margin: 0; }
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-height: 48px;
   margin-bottom: 16px;
 }
 .top h1 { font-size: 1.55rem; letter-spacing: -0.03em; }
