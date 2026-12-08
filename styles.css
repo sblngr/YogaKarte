@@ -215,5 +215,8 @@ input, select {
 }
 .picker-grid th.yoga,
 .picker-grid td.yoga { background: var(--cream); }
+.picker-grid td.off { background: var(--clay); }
+.picker-grid td.off button { color: var(--forest); }
 .picker-grid button.outside { color: var(--muted); }
+.picker-grid td.off button.outside { color: var(--forest); }
 .picker-grid button.in-week { background: var(--sage); color: white; }

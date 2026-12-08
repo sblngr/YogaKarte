@@ -154,8 +154,8 @@ function weekView() {
     ${whole ? `<p class="ausfall-note">Diese Woche fällt aus. Sie zählt bei niemandem zur Laufzeit.</p>` : ""}
     ${slotOff && !whole ? `<p class="ausfall-note">Dieser Termin fällt aus. Die Kalenderwoche zählt weiter.</p>` : ""}
     <div class="row-actions">
-      <button class="outline" data-action="ausfall-week" aria-pressed="${whole}">${whole ? "Woche findet statt" : "Ganze Woche fällt aus"}</button>
-      ${whole ? "" : `<button class="outline" data-action="ausfall-slot" aria-pressed="${slotOff}">${slotOff ? "Termin findet statt" : "Dieser Termin fällt aus"}</button>`}
+      <button class="outline" data-action="ausfall-week" aria-pressed="${whole}" aria-label="${whole ? "Woche findet statt" : "Ganze Woche fällt aus"}">Woche entfällt</button>
+      ${whole ? "" : `<button class="outline" data-action="ausfall-slot" aria-pressed="${slotOff}" aria-label="${slotOff ? "Termin findet statt" : "Dieser Termin fällt aus"}">Termin entfällt</button>`}
     </div>
     <p class="present-count">${presentCount} Teilnehmer anwesend</p>
     ${list}`;
@@ -190,8 +190,10 @@ function weekPicker() {
       const chosen = fromYMD(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
       const weekday = date.getUTCDay() || 7;
       const offered = yogaDays.has(weekday);
-      const selected = same(chosen, week) && offered;
-      return `<td class="${offered ? "yoga" : ""}"><button data-action="pick-day" data-date="${iso}" class="${outside ? "outside" : ""} ${selected ? "in-week" : ""}">${date.getUTCDate()}</button></td>`;
+      const slot = db.settings.slots.find((item) => item.weekday === weekday);
+      const cancelled = offered && slot && slotCancelled(db, chosen.year, chosen.week, slot.id);
+      const selected = same(chosen, week) && offered && !cancelled;
+      return `<td class="${offered ? "yoga" : ""} ${cancelled ? "off" : ""}"><button data-action="pick-day" data-date="${iso}" class="${outside ? "outside" : ""} ${selected ? "in-week" : ""}">${date.getUTCDate()}</button></td>`;
     }).join("");
     return `<tr class="${current ? "current" : ""}"><th class="kw">${kw.week}</th>${cellsHtml}</tr>`;
   }).join("");
