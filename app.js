@@ -1,4 +1,4 @@
-import { addWeeks, formatLong, fromYMD, inclusiveWeeks, same, todayWeek, weekDate, weeksInYear, ymd } from "./js/isoWeek.js";
+import { addWeeks, compare, formatLong, fromYMD, inclusiveWeeks, same, todayWeek, weekDate, weeksInYear, ymd } from "./js/isoWeek.js";
 import { workbookBytes } from "./js/excel.js";
 import {
   addParticipant,
@@ -8,6 +8,7 @@ import {
   compareFirstName,
   confirmPayment,
   currentCard,
+  deleteParticipant,
   emptyState,
   evaluateCard,
   hintText,
@@ -384,22 +385,45 @@ function syncPauseFields(form, source) {
   if (preview) preview.textContent = pauseSummary(start, Number(form.weeks.value), form.endDate.value);
 }
 
+function archiveSpan(cards) {
+  if (!cards.length) return "";
+  const starts = cards.map((card) => ({ year: card.startYear, week: card.startWeek, date: "" }));
+  starts.sort((a, b) => compare(a, b));
+  const first = starts[0];
+  let last = starts.at(-1);
+  const ids = new Set(cards.map((card) => card.id));
+  for (const item of db.attendances) {
+    if (!ids.has(item.cardId)) continue;
+    const point = { year: item.year, week: item.week, date: item.date || "" };
+    const order = compare(point, last);
+    if (order > 0 || (order === 0 && point.date > last.date)) last = point;
+  }
+  const end = last.date ? deDate(last.date) : `KW ${last.week}/${last.year}`;
+  return `KW ${first.week}/${first.year} – ${end}`;
+}
+
 function archiveView() {
   const people = db.participants.filter((person) => person.archived).sort(compareFirstName);
   const rows = people.map((person) => {
     const cards = db.cards.filter((card) => card.participantId === person.id);
-    const summary = cards.map((card) => `${card.closed ? "abgeschlossen" : "laufend"}, Start KW ${card.startWeek}/${card.startYear}`).join(", ") || "keine Karte";
+    const closed = cards.filter((card) => card.closed).length;
+    const countLabel = closed === 1 ? "1 Karte abgeschlossen" : `${closed} Karten abgeschlossen`;
+    const span = archiveSpan(cards);
     return `<article class="person archive-person">
       <button data-action="open" data-id="${person.id}" style="background:transparent;border:0;text-align:left;padding:0">
         <strong>${escapeHtml(personName(person))}</strong>
-        <small>${cards.length} ${cards.length === 1 ? "Karte" : "Karten"} · ${escapeHtml(summary)}</small>
+        <small>${countLabel}</small>
+        ${span ? `<small>${escapeHtml(span)}</small>` : ""}
       </button>
-      <button class="text-button" data-action="archive" data-id="${person.id}" data-value="0">Wieder aufnehmen</button>
+      <div class="archive-actions">
+        <button class="text-button" data-action="archive" data-id="${person.id}" data-value="0">Wieder aufnehmen</button>
+        <button class="danger" data-action="delete-person" data-id="${person.id}">Löschen</button>
+      </div>
     </article>`;
   }).join("");
   return `<button class="back" data-action="back">Zurück</button>
     <header class="top"><h1>Archiv</h1></header>
-    <p class="muted" style="margin-bottom:12px">Hier liegen beendete Kündigungen. Ein Tipp zeigt die Karten und Termine. Wieder aufnehmen holt die Person in die Wochenliste.</p>
+    <p class="muted" style="margin-bottom:12px">Hier liegen beendete Kündigungen. Ein Tipp zeigt die Karten und Termine. Löschen entfernt die Person vollständig.</p>
     ${rows || `<div class="panel"><p>Niemand ist archiviert.</p></div>`}`;
 }
 
@@ -457,7 +481,7 @@ function dialogHtml() {
     <h2>${escapeHtml(dialog.title)}</h2>
     <p class="muted">${escapeHtml(dialog.body)}</p>
     ${dialog.fields || ""}
-    <div class="form-actions"><button class="secondary" type="button" data-action="dialog-cancel">Abbrechen</button><button class="primary" type="submit">${escapeHtml(dialog.confirm || "Weiter")}</button></div>
+    <div class="form-actions"><button class="secondary" type="button" data-action="dialog-cancel">Abbrechen</button><button class="${dialog.danger ? "danger" : "primary"}" type="submit">${escapeHtml(dialog.confirm || "Weiter")}</button></div>
   </form></div>`;
 }
 
@@ -509,6 +533,7 @@ app.addEventListener("click", (event) => {
   if (action === "cancel") askCancel(target.dataset.id);
   if (action === "undo-cancel") commit(undoCancellation(db, target.dataset.id));
   if (action === "archive") commit(archiveParticipant(db, target.dataset.id || selectedId, target.dataset.value === "1"));
+  if (action === "delete-person") askDelete(target.dataset.id);
   if (action === "fresh") commit(startFreshCard(db, selectedId, asOf()));
   if (action === "expand") expandedCardId = expandedCardId === target.dataset.id ? null : target.dataset.id;
   if (action === "delete-pause") commit(removePause(db, target.dataset.card, target.dataset.pause));
@@ -626,6 +651,23 @@ function openNewParticipant() {
         startYear: Number(data.get("startYear")),
         startWeek: Number(data.get("startWeek")),
       }));
+    },
+  };
+  render();
+}
+
+function askDelete(personId) {
+  const person = db.participants.find((item) => item.id === personId);
+  if (!person) return;
+  dialog = {
+    title: "Löschen",
+    body: `${personName(person)} und alle Karten werden unwiderruflich gelöscht.`,
+    confirm: "Löschen",
+    danger: true,
+    onSubmit: () => {
+      dialog = null;
+      if (selectedId === personId) selectedId = null;
+      commit(deleteParticipant(db, personId));
     },
   };
   render();

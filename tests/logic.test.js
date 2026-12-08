@@ -7,6 +7,7 @@ import {
   cancelCard,
   closeEndedCard,
   compareFirstName,
+  deleteParticipant,
   confirmPayment,
   emptyState,
   evaluateCard,
@@ -53,6 +54,16 @@ function attend(state, personId, count, start = { year: 2026, week: 10 }) {
   }
   return next;
 }
+
+test("Löschen entfernt die Person, ihre Karten und Termine", () => {
+  const state = emptyState();
+  const built = person(state, { firstName: "Ida", lastName: "Weg" });
+  built.state = attend(built.state, built.person.id, 2);
+  const gone = deleteParticipant(built.state, built.person.id);
+  assert.equal(gone.participants.length, 0);
+  assert.equal(gone.cards.length, 0);
+  assert.equal(gone.attendances.length, 0);
+});
 
 test("Namen stehen nach Vornamen", () => {
   const state = emptyState();

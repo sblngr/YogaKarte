@@ -541,6 +541,15 @@ export function archiveParticipant(state, participantId, archived) {
   return next;
 }
 
+export function deleteParticipant(state, participantId) {
+  const next = clone(state);
+  const cardIds = new Set(next.cards.filter((card) => card.participantId === participantId).map((card) => card.id));
+  next.participants = next.participants.filter((person) => person.id !== participantId);
+  next.cards = next.cards.filter((card) => card.participantId !== participantId);
+  next.attendances = next.attendances.filter((item) => !cardIds.has(item.cardId));
+  return next;
+}
+
 export function closeEndedCard(state, cardId, asOf) {
   const next = clone(state);
   const card = next.cards.find((item) => item.id === cardId);

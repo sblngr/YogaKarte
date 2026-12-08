@@ -107,7 +107,9 @@ h1, h2, p { margin: 0; }
   margin-bottom: 12px;
 }
 .person { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; width: 100%; text-align: left; }
-.archive-person { grid-template-columns: 1fr auto; }
+.archive-person { grid-template-columns: 1fr; }
+.archive-person small { display: block; }
+.archive-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .person strong { display: block; font-size: 1.12rem; }
 .person small, .muted { color: var(--muted); line-height: 1.4; }
 .check {
