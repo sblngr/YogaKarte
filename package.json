@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/logic.test.js tests/import.test.js"
+    "test": "node --test tests/logic.test.js tests/import.test.js tests/vault.test.js"
   }
 }

@@ -34,7 +34,8 @@ import {
 } from "./js/model.js";
 import { averageRedemption, cancellations, droppedWeeks, newcomers, soldCards, yearsInState } from "./js/stats.js";
 import { importSheets } from "./js/importExcel.js";
-import { loadState, saveState } from "./js/store.js";
+import { checkCode, forgetKey, isProtected, loadRecord, protect, saveState, unlock, unprotect, wipe } from "./js/store.js";
+import { isSealed, isValidCode } from "./js/vault.js";
 import { readWorkbook } from "./js/xlsxRead.js";
 
 const app = document.querySelector("#app");
@@ -50,6 +51,13 @@ let statYear = todayWeek().year;
 let dialog = null;
 let pickerMonth = null;
 let notice = "";
+let locked = false;
+let unlockError = "";
+let busy = false;
+let hiddenAt = null;
+
+const LOCK_AFTER_MS = 5 * 60 * 1000;
+const FAILS_KEY = "yogakarte-fails";
 
 const weekdays = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 
@@ -94,6 +102,12 @@ function hintCount() {
 }
 
 function render() {
+  if (locked) {
+    tabs.hidden = true;
+    app.innerHTML = lockView();
+    if (dialog) app.insertAdjacentHTML("beforeend", dialogHtml());
+    return;
+  }
   tabs.hidden = !db.settings.ready;
   tabs.querySelector('[data-screen="hints"] .badge')?.remove();
   const count = hintCount();
@@ -466,6 +480,7 @@ function settingsView() {
       <div class="row-actions"><button class="secondary" data-action="backup">Sicherung speichern</button></div>
       <label>Sicherung einlesen</label><input type="file" accept="application/json" data-action="restore">
     </div>
+    ${codePanel()}
     <div class="panel">
       <h2>Excel einlesen</h2>
       <p class="muted">Übernimmt Laufzeiten und die Jahresblätter ab 2022. Gespeichert wird nur, was in der Tabelle steht: Karte, Stundenanzahl, Notiz und Urlaubswochen. Einzelne Termine legt die App dabei nicht an.</p>
@@ -477,6 +492,171 @@ function settingsView() {
       <p class="muted">Erzeugt Laufzeiten, die Jahresblätter und Statistik. Im Teilen-Menü Mail wählen.</p>
       <button class="primary" data-action="excel">Excel teilen</button>
     </div>`;
+}
+
+function codePanel() {
+  if (!isProtected()) {
+    return `<div class="panel">
+      <h2>Code-Schutz</h2>
+      <p class="muted">Mit einem 6-stelligen Code werden die Daten verschlüsselt gespeichert. Die App fragt beim Öffnen und nach 5 Minuten im Hintergrund danach.</p>
+      <button class="primary" data-action="code-set">Code festlegen</button>
+    </div>`;
+  }
+  return `<div class="panel">
+    <h2>Code-Schutz</h2>
+    <p class="muted">Aktiv. Die Daten sind verschlüsselt. Sicherungsdatei und Excel sind nicht verschlüsselt.</p>
+    <div class="row-actions"><button class="secondary" data-action="lock-now">Jetzt sperren</button><button class="secondary" data-action="code-change">Code ändern</button><button class="secondary" data-action="code-off">Code entfernen</button></div>
+  </div>`;
+}
+
+function codeInput(name, label, extra = "") {
+  return `<label>${label}</label><input name="${name}" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required${extra}>`;
+}
+
+function lockView() {
+  const wait = waitSeconds();
+  return `<header class="top"><h1>Yoga-Karten</h1></header>
+    <form class="panel lock-panel" data-form="unlock">
+      ${codeInput("unlockCode", "Code eingeben", wait || busy ? " disabled" : "")}
+      ${wait ? `<p class="error">Zu viele Versuche. Bitte in ${wait} Sekunden erneut versuchen.</p>` : unlockError ? `<p class="error">${escapeHtml(unlockError)}</p>` : ""}
+      <button class="primary" type="submit"${wait || busy ? " disabled" : ""}>${busy ? "Bitte warten …" : "Entsperren"}</button>
+      <button class="text-button" type="button" data-action="code-forgot">Code vergessen?</button>
+    </form>`;
+}
+
+function readFails() {
+  try {
+    return JSON.parse(localStorage.getItem(FAILS_KEY)) || { count: 0, until: 0 };
+  } catch {
+    return { count: 0, until: 0 };
+  }
+}
+
+function waitSeconds() {
+  return Math.max(0, Math.ceil((readFails().until - Date.now()) / 1000));
+}
+
+function registerFail() {
+  const fails = readFails();
+  fails.count += 1;
+  if (fails.count >= 5) fails.until = Date.now() + Math.min(15 * 60, 30 * 2 ** (fails.count - 5)) * 1000;
+  localStorage.setItem(FAILS_KEY, JSON.stringify(fails));
+  const wait = waitSeconds();
+  if (wait) setTimeout(() => locked && render(), wait * 1000 + 100);
+}
+
+async function tryUnlock(code) {
+  if (busy || waitSeconds()) return;
+  busy = true;
+  unlockError = "";
+  render();
+  try {
+    const state = await unlock(code);
+    localStorage.removeItem(FAILS_KEY);
+    db = normalizeAll(state);
+    locked = false;
+    busy = false;
+    render();
+  } catch {
+    busy = false;
+    unlockError = "Der Code stimmt nicht.";
+    registerFail();
+    render();
+  }
+}
+
+async function lockApp() {
+  locked = true;
+  dialog = null;
+  unlockError = "";
+  render();
+  await forgetKey();
+  db = emptyState();
+}
+
+function dialogError(message) {
+  dialog.error = message;
+  busy = false;
+  render();
+}
+
+function askSetCode() {
+  dialog = {
+    title: "Code festlegen",
+    body: "Ohne Code kommt danach niemand an die Daten, auch du nicht. Wenn du ihn vergisst, hilft nur eine Sicherungsdatei. Speichere deshalb vorher eine Sicherung.",
+    fields: `${codeInput("code1", "Neuer Code (6 Ziffern)")}${codeInput("code2", "Code wiederholen")}`,
+    confirm: "Code festlegen",
+    onSubmit: async (data) => {
+      const code = String(data.get("code1"));
+      if (!isValidCode(code)) return dialogError("Der Code muss aus 6 Ziffern bestehen.");
+      if (code !== String(data.get("code2"))) return dialogError("Die beiden Eingaben stimmen nicht überein.");
+      if (busy) return;
+      busy = true;
+      await protect(db, code);
+      busy = false;
+      dialog = null;
+      render();
+    },
+  };
+}
+
+function askChangeCode() {
+  dialog = {
+    title: "Code ändern",
+    body: "Gib zuerst den bisherigen Code ein.",
+    fields: `${codeInput("old", "Bisheriger Code")}${codeInput("code1", "Neuer Code (6 Ziffern)")}${codeInput("code2", "Neuen Code wiederholen")}`,
+    confirm: "Code ändern",
+    onSubmit: async (data) => {
+      const code = String(data.get("code1"));
+      if (!isValidCode(code)) return dialogError("Der neue Code muss aus 6 Ziffern bestehen.");
+      if (code !== String(data.get("code2"))) return dialogError("Die beiden neuen Eingaben stimmen nicht überein.");
+      if (busy) return;
+      busy = true;
+      if (!(await checkCode(String(data.get("old"))))) return dialogError("Der bisherige Code stimmt nicht.");
+      await protect(db, code);
+      busy = false;
+      dialog = null;
+      render();
+    },
+  };
+}
+
+function askRemoveCode() {
+  dialog = {
+    title: "Code entfernen",
+    body: "Die Daten werden danach wieder unverschlüsselt gespeichert und die App öffnet sich ohne Code.",
+    fields: codeInput("old", "Code"),
+    confirm: "Code entfernen",
+    danger: true,
+    onSubmit: async (data) => {
+      if (busy) return;
+      busy = true;
+      if (!(await checkCode(String(data.get("old"))))) return dialogError("Der Code stimmt nicht.");
+      await unprotect(db);
+      busy = false;
+      dialog = null;
+      render();
+    },
+  };
+}
+
+function askForgotCode() {
+  dialog = {
+    title: "Code vergessen",
+    body: "Ohne Code lassen sich die Daten nicht entschlüsseln. Du kannst alles auf diesem iPhone löschen und danach unter Einstellungen eine Sicherungsdatei einlesen.",
+    fields: `<label class="check-line"><input type="checkbox" name="sure" required> Ja, alle Daten auf diesem iPhone löschen</label>`,
+    confirm: "Alles löschen",
+    danger: true,
+    onSubmit: async () => {
+      await wipe();
+      localStorage.removeItem(FAILS_KEY);
+      db = emptyState();
+      locked = false;
+      dialog = null;
+      screen = "week";
+      render();
+    },
+  };
 }
 
 function top(title, withAdd = false) {
@@ -495,6 +675,7 @@ function dialogHtml() {
     <h2>${escapeHtml(dialog.title)}</h2>
     <p class="muted">${escapeHtml(dialog.body)}</p>
     ${dialog.fields || ""}
+    ${dialog.error ? `<p class="error">${escapeHtml(dialog.error)}</p>` : ""}
     <div class="form-actions"><button class="secondary" type="button" data-action="dialog-cancel">Abbrechen</button><button class="${dialog.danger ? "danger" : "primary"}" type="submit">${escapeHtml(dialog.confirm || "Weiter")}</button></div>
   </form></div>`;
 }
@@ -554,10 +735,23 @@ app.addEventListener("click", (event) => {
   if (action === "backup") downloadBackup();
   if (action === "excel") shareExcel();
   if (action === "dialog-cancel") dialog = null;
+  if (action === "code-set") askSetCode();
+  if (action === "code-change") askChangeCode();
+  if (action === "code-off") askRemoveCode();
+  if (action === "code-forgot") askForgotCode();
+  if (action === "lock-now") {
+    lockApp();
+    return;
+  }
   if (action !== "attend" && action !== "ausfall-week" && action !== "ausfall-slot" && action !== "pay" && action !== "undo-pay" && action !== "close-ended" && action !== "undo-cancel" && action !== "archive" && action !== "fresh" && action !== "delete-pause") render();
 });
 
 app.addEventListener("input", (event) => {
+  if (event.target.name === "unlockCode") {
+    event.target.value = event.target.value.replace(/\D/g, "").slice(0, 6);
+    if (event.target.value.length === 6) tryUnlock(event.target.value);
+    return;
+  }
   const cancelForm = event.target.closest('[data-form="dialog"][data-card]');
   if (cancelForm) {
     syncCancelPreview(cancelForm);
@@ -587,6 +781,10 @@ app.addEventListener("submit", (event) => {
   const form = event.target;
   event.preventDefault();
   const data = new FormData(form);
+  if (form.dataset.form === "unlock") {
+    tryUnlock(String(data.get("unlockCode")));
+    return;
+  }
   if (form.dataset.form === "setup" || form.dataset.form === "settings") {
     db.settings.slots = db.settings.slots.map((slot, index) => ({
       ...slot,
@@ -812,7 +1010,20 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("./sw.js").then((registration) => registration.update());
 }
 
-loadState().then((stored) => {
-  db = stored ? normalizeAll(stored) : emptyState();
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") {
+    if (!isProtected() || locked) return;
+    hiddenAt = Date.now();
+    document.body.classList.add("veiled");
+    return;
+  }
+  if (!locked && hiddenAt && Date.now() - hiddenAt >= LOCK_AFTER_MS) lockApp();
+  hiddenAt = null;
+  document.body.classList.remove("veiled");
+});
+
+loadRecord().then((stored) => {
+  if (isSealed(stored)) locked = true;
+  else db = stored ? normalizeAll(stored) : emptyState();
   render();
 });

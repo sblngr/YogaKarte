@@ -205,6 +205,11 @@ input, select {
 .check-line { display: flex; align-items: center; gap: 10px; margin: 14px 0 8px; }
 .check-line input { width: 22px; min-height: 22px; height: 22px; margin: 0; accent-color: var(--sage); }
 .sheet [data-cancel-preview] { margin-top: 8px; }
+.error { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--clay-soft); color: var(--forest); }
+.lock-panel { display: grid; gap: 10px; }
+.lock-panel input { font-size: 1.6rem; letter-spacing: 0.4em; text-align: center; }
+.lock-panel .text-button { justify-self: center; }
+body.veiled #app, body.veiled #tabs { visibility: hidden; }
 .history-links { list-style: none; margin: 4px 0 0; padding: 0; }
 .card-link {
   display: block;
