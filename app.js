@@ -160,21 +160,21 @@ function weekView() {
   const list = rows.map((row) => personRow(row, slot, whole || slotOff)).join("") || `<div class="panel"><p>Noch keine Teilnehmer. Lege die erste Karte an.</p></div>`;
   return `${top("Woche", true)}
     <div class="week-bar">
-      <button class="nav-arrow" data-action="week" data-delta="-1" aria-label="Vorige Woche">&lt;</button>
+      <button class="nav-arrow" data-action="week" data-delta="-1" aria-label="Vorige Woche">‹</button>
       <button class="week-label" data-action="open-picker">${formatLong(week)}</button>
-      <button class="nav-arrow" data-action="week" data-delta="1" aria-label="Nächste Woche">&gt;</button>
+      <button class="nav-arrow" data-action="week" data-delta="1" aria-label="Nächste Woche">›</button>
     </div>
     ${same(week, asOf()) ? "" : `<button class="jump-today" data-action="today-week">Aktuelle KW</button>`}
     ${pickerMonth ? weekPicker() : ""}
-    <div class="segment">${db.settings.slots.map((item, index) => `<button class="secondary" data-action="slot" data-index="${index}" aria-pressed="${index === slotIndex}">${escapeHtml(item.name)}</button>`).join("")}</div>
-    ${whole ? `<p class="ausfall-note">Diese Woche fällt aus und zählt nicht zur Laufzeit.</p>` : ""}
-    ${slotOff && !whole ? `<p class="ausfall-note">Dieser Termin fällt aus. Die Kalenderwoche zählt weiter.</p>` : ""}
-    <div class="row-actions">
+    <div class="segment">${db.settings.slots.map((item, index) => `<button data-action="slot" data-index="${index}" aria-pressed="${index === slotIndex}">${escapeHtml(item.name)}</button>`).join("")}</div>
+    <div class="ausfall-row">
       <button class="outline" data-action="ausfall-week" aria-pressed="${whole}" aria-label="${whole ? "Woche findet statt" : "Ganze Woche fällt aus"}">${whole ? "Woche findet statt" : "Woche entfällt"}</button>
       ${whole ? "" : `<button class="outline" data-action="ausfall-slot" aria-pressed="${slotOff}" aria-label="${slotOff ? "Termin findet statt" : "Dieser Termin fällt aus"}">${slotOff ? "Termin findet statt" : "Termin entfällt"}</button>`}
     </div>
-    <p class="present-count">${rows.length} Teilnehmer · ${presentCount} anwesend</p>
-    ${list}`;
+    ${whole ? `<p class="ausfall-note">Diese Woche fällt aus und zählt nicht zur Laufzeit.</p>` : ""}
+    ${slotOff && !whole ? `<p class="ausfall-note">Dieser Termin fällt aus. Die Kalenderwoche zählt weiter.</p>` : ""}
+    <p class="section-label">${rows.length} Teilnehmer · ${presentCount} anwesend</p>
+    <div class="list">${list}</div>`;
 }
 
 const monthNames = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
@@ -215,9 +215,9 @@ function weekPicker() {
   }).join("");
   return `<section class="picker">
     <div class="picker-head">
-      <button class="nav-arrow" data-action="picker-month" data-delta="-1" aria-label="Voriger Monat">&lt;</button>
+      <button class="nav-arrow" data-action="picker-month" data-delta="-1" aria-label="Voriger Monat">‹</button>
       <strong>${monthNames[month - 1]} ${year}</strong>
-      <button class="nav-arrow" data-action="picker-month" data-delta="1" aria-label="Nächster Monat">&gt;</button>
+      <button class="nav-arrow" data-action="picker-month" data-delta="1" aria-label="Nächster Monat">›</button>
     </div>
     <table class="picker-grid">
       <thead><tr><th class="kw">KW</th>${["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((label, index) => `<th class="${yogaDays.has(index + 1) ? "yoga" : ""}">${label}</th>`).join("")}</tr></thead>
@@ -230,12 +230,12 @@ function personRow(row, slot, locked) {
   if (!row.card) {
     return `<article class="person">
       <button class="check" disabled aria-label="Keine laufende Karte"></button>
-      <button data-action="open" data-id="${row.person.id}" style="background:transparent;border:0;text-align:left;padding:0">
+      <button class="person-main" data-action="open" data-id="${row.person.id}">
         <strong>${escapeHtml(personName(row.person))}</strong>
-        <small>Start KW ${row.person.startWeek}/${row.person.startYear} · ${rhythmLabel(row.person.rhythm)}</small><br>
+        <small>Start KW ${row.person.startWeek}/${row.person.startYear} · ${rhythmLabel(row.person.rhythm)}</small>
         <small>Keine laufende Karte</small>
       </button>
-      <button class="text-button" data-action="open" data-id="${row.person.id}">Info</button>
+      <button class="info-button" data-action="open" data-id="${row.person.id}">Info</button>
     </article>`;
   }
   const present = db.attendances.some(
@@ -246,12 +246,13 @@ function personRow(row, slot, locked) {
   const disabled = locked || row.evaluation.phase === "endedNoCharge";
   return `<article class="person ${hot ? "hot" : ""} ${row.evaluation.paused ? "paused" : ""}">
     <button class="check ${present ? "on" : ""}" data-action="attend" data-id="${row.person.id}" ${disabled ? "disabled" : ""} aria-pressed="${present}">${present ? "✓" : ""}</button>
-    <button data-action="attend" data-id="${row.person.id}" ${disabled ? "disabled" : ""} style="background:transparent;border:0;text-align:left;padding:0">
+    <button class="person-main" data-action="attend" data-id="${row.person.id}" ${disabled ? "disabled" : ""}>
       <strong>${escapeHtml(personName(row.person))}</strong>
-      <small>Start KW ${row.person.startWeek}/${row.person.startYear} · ${rhythmLabel(row.person.rhythm)}</small><br>
-      <small>${row.evaluation.attendanceCount} von 10 · ${runtimeLabel(row.evaluation.countedWeeks)}${line ? ` · ${escapeHtml(line)}` : ""}</small>
+      <small>${row.evaluation.attendanceCount} von 10 · ${runtimeLabel(row.evaluation.countedWeeks)}</small>
+      <small>Start KW ${row.person.startWeek}/${row.person.startYear} · ${rhythmLabel(row.person.rhythm)}</small>
+      ${line ? `<span class="status-tag">${escapeHtml(line)}</span>` : ""}
     </button>
-    <button class="text-button" data-action="open" data-id="${row.person.id}">Info</button>
+    <button class="info-button" data-action="open" data-id="${row.person.id}">Info</button>
   </article>`;
 }
 
@@ -265,7 +266,7 @@ function hintsView() {
   const blocks = groups.map(([id, title]) => {
     const items = rows.filter((row) => row.evaluation.hint === id);
     if (!items.length) return "";
-    return `<h2 style="margin:16px 0 8px">${title}</h2>${items.map((row) => `<button class="person" data-action="open" data-id="${row.person.id}"><span></span><span><strong>${escapeHtml(personName(row.person))}</strong><small>Start KW ${row.person.startWeek}/${row.person.startYear}<br>${escapeHtml(hintText(row.person, row.evaluation))}</small></span><span>›</span></button>`).join("")}`;
+    return `<p class="section-label">${title} · ${items.length}</p><div class="list">${items.map((row) => `<button class="person hint-row" data-action="open" data-id="${row.person.id}"><span class="person-main"><strong>${escapeHtml(personName(row.person))}</strong>${hintText(row.person, row.evaluation) === title ? "" : `<small>${escapeHtml(hintText(row.person, row.evaluation))}</small>`}<small>Start KW ${row.person.startWeek}/${row.person.startYear}</small></span><span class="chevron" aria-hidden="true">›</span></button>`).join("")}</div>`;
   }).join("");
   return `${top("Hinweise")}${blocks || `<div class="panel"><p>Keine offenen Hinweise.</p></div>`}`;
 }
@@ -278,13 +279,15 @@ function statsView() {
   const stops = cancellations(db, statYear);
   const drops = droppedWeeks(db, statYear);
   return `${top("Statistik")}
-    <label>Kalenderjahr</label>
-    <select data-action="stat-year">${years.map((year) => `<option value="${year}" ${year === statYear ? "selected" : ""}>${year}</option>`).join("") || `<option value="${statYear}">${statYear}</option>`}</select>
-    <div class="stat-card"><strong>${soldCards(db, statYear).length}</strong><div class="muted">verkaufte Karten, laufende mitgezählt</div></div>
-    <div class="stat-card"><strong>${average ? `${average.average.toLocaleString("de-DE")} Wochen` : "–"}</strong><div class="muted">durchschnittliche Einlösung${average ? `, ${average.count} ${average.count === 1 ? "Karte" : "Karten"}` : ""}</div></div>
-    <div class="stat-card"><strong>${fresh.length} Neuzugänge</strong><ul class="terms">${fresh.map((person) => `<li>${escapeHtml(personName(person))}, Start KW ${person.startWeek}</li>`).join("") || "<li>Keine</li>"}</ul></div>
-    <div class="stat-card"><strong>${stops.length} Kündigungen</strong><ul class="terms">${stops.map((row) => `<li>${escapeHtml(personName(row.person))}${row.week ? `, KW ${row.week}` : ""}</li>`).join("") || "<li>Keine</li>"}</ul></div>
-    <div class="stat-card"><strong>Ausgefallene Wochen</strong><p class="muted">${drops.map((item) => `KW ${item.week}`).join(", ") || "Keine ganze Woche"}</p></div>`;
+    <div class="year-row"><label for="stat-year">Kalenderjahr</label>
+    <select id="stat-year" data-action="stat-year">${years.map((year) => `<option value="${year}" ${year === statYear ? "selected" : ""}>${year}</option>`).join("") || `<option value="${statYear}">${statYear}</option>`}</select></div>
+    <div class="stat-grid">
+      <div class="stat-card"><span class="stat-number">${soldCards(db, statYear).length}</span><span class="muted">verkaufte Karten, laufende mitgezählt</span></div>
+      <div class="stat-card"><span class="stat-number">${average ? average.average.toLocaleString("de-DE") : "–"}</span><span class="muted">Wochen durchschnittliche Einlösung${average ? `, ${average.count} ${average.count === 1 ? "Karte" : "Karten"}` : ""}</span></div>
+    </div>
+    <section class="panel"><h2>${fresh.length} ${fresh.length === 1 ? "Neuzugang" : "Neuzugänge"}</h2><ul class="terms">${fresh.map((person) => `<li>${escapeHtml(personName(person))}, Start KW ${person.startWeek}</li>`).join("") || "<li class=\"muted\">Keine</li>"}</ul></section>
+    <section class="panel"><h2>${stops.length} ${stops.length === 1 ? "Kündigung" : "Kündigungen"}</h2><ul class="terms">${stops.map((row) => `<li>${escapeHtml(personName(row.person))}${row.week ? `, KW ${row.week}` : ""}</li>`).join("") || "<li class=\"muted\">Keine</li>"}</ul></section>
+    <section class="panel"><h2>Ausgefallene Wochen</h2><p class="muted">${drops.map((item) => `KW ${item.week}`).join(", ") || "Keine ganze Woche"}</p></section>`;
 }
 
 function detailView() {
@@ -295,7 +298,10 @@ function detailView() {
   const history = db.cards.filter((item) => item.participantId === person.id && item.closed);
   return `<header class="top"><h1>Teilnehmer</h1></header>
     <button class="back" data-action="back">Zurück</button>
+    <h2 class="person-title">${escapeHtml(personName(person))}</h2>
+    ${evaluation ? progressBlock(person, card, evaluation) : ""}
     <form class="panel" data-form="person">
+      <h2>Daten</h2>
       <div class="grid-2">
         <div><label>Vorname</label><input name="firstName" value="${escapeHtml(person.firstName)}" required></div>
         <div><label>Nachname</label><input name="lastName" value="${escapeHtml(person.lastName)}" required></div>
@@ -305,12 +311,11 @@ function detailView() {
       <label>Kommt in der Regel</label>
       <select name="rhythm">${RHYTHM.map((item) => `<option value="${item.id}" ${person.rhythm === item.id ? "selected" : ""}>${item.label}</option>`).join("")}</select>
       ${card && !card.closed ? `<div class="grid-2"><div><label>Start-KW</label><input name="startWeek" type="number" min="1" max="53" value="${card.startWeek}"></div><div><label>Startjahr</label><input name="startYear" type="number" value="${card.startYear}"></div></div>` : `<p class="muted">Start KW ${person.startWeek}/${person.startYear}</p>`}
-      <button class="primary" type="submit">Speichern</button>
+      <div class="form-actions"><button class="primary" type="submit">Speichern</button></div>
     </form>
-    ${evaluation ? progressBlock(person, card, evaluation) : ""}
     ${card ? pauseBlock(card) : ""}
     ${historyBlock(history)}
-    <div class="row-actions">
+    <div class="row-actions page-actions">
       ${person.archived ? `<button class="secondary" data-action="archive" data-id="${person.id}" data-value="0">Wieder aufnehmen</button>` : `<button class="secondary" data-action="archive" data-id="${person.id}" data-value="1">Archivieren</button>`}
       ${!currentCard(db, person.id, asOf()) ? `<button class="primary" data-action="fresh">Neue Karte</button>` : ""}
     </div>`;
@@ -321,23 +326,31 @@ function progressBlock(person, card, evaluation) {
   const visits = db.attendances.filter((item) => item.cardId === card.id && !item.pendingNext);
   const pending = db.attendances.filter((item) => item.cardId === card.id && item.pendingNext);
   const canUndo = paymentUndoTarget(db, card.id);
+  const visitsDone = Math.min(evaluation.attendanceCount, 10);
+  const weeksDone = Math.max(0, Math.min(evaluation.countedWeeks, 26));
   return `<section class="panel">
-    <strong>${evaluation.attendanceCount} von 10 · ${runtimeLabel(evaluation.countedWeeks)}</strong>
-    <p class="muted">${line ? escapeHtml(line) : "Karte läuft"}</p>
+    <h2>Aktuelle Karte</h2>
+    <div class="meter"><div class="meter-head"><span>Stunden</span><strong>${evaluation.attendanceCount} von 10</strong></div>
+      <div class="dots">${Array.from({ length: 10 }, (_, index) => `<span class="${index < visitsDone ? "on" : ""}"></span>`).join("")}</div></div>
+    <div class="meter"><div class="meter-head"><span>Laufzeit</span><strong>${runtimeLabel(evaluation.countedWeeks)}</strong></div>
+      <div class="bar"><span style="width:${(weeksDone / 26) * 100}%"></span></div></div>
+    ${line ? `<span class="status-tag ${evaluation.hint && !evaluation.paused ? "alert" : ""}">${escapeHtml(line)}</span>` : ""}
     <p class="muted">Ende voraussichtlich ${formatLong(evaluation.end)}</p>
     ${cancelDateLine(card)}
     ${evaluation.countedWeeks < 1 ? `<p class="muted">Gezählt wird ab der ersten Woche, die stattfindet. Das ist dann Woche 1 von 26.</p>` : ""}
-    <h2 style="margin-top:14px">Termine</h2>
-    <ul class="terms">${visitItems(visits, card)}</ul>
-    ${card.note ? `<p class="muted">${escapeHtml(card.note)}</p>` : ""}
-    ${pending.length ? `<p class="muted">${pending.length} Termin${pending.length === 1 ? "" : "e"} für die nächste Karte vorgemerkt</p>` : ""}
-    <div class="row-actions" style="margin-top:12px">
+    <div class="row-actions">
       ${evaluation.hint ? `<button class="primary" data-action="pay" data-id="${card.id}">${person.payment === "bar" ? "Zahlung erhalten" : "Abgebucht"}</button>` : ""}
       ${canUndo ? `<button class="secondary" data-action="undo-pay" data-id="${canUndo.id}">Bestätigung zurücknehmen</button>` : ""}
       ${evaluation.phase === "endedNoCharge" ? `<button class="secondary" data-action="close-ended" data-id="${card.id}">Beenden und archivieren</button>` : ""}
       ${!card.cancelled && !card.deferredCancellation && evaluation.phase !== "endedNoCharge" ? `<button class="danger" data-action="cancel" data-id="${card.id}">Kündigen</button>` : ""}
       ${(card.cancelled || card.deferredCancellation) && !card.closed ? `<button class="secondary" data-action="undo-cancel" data-id="${card.id}">Kündigung zurücknehmen</button>` : ""}
     </div>
+  </section>
+  <section class="panel">
+    <h2>Termine</h2>
+    <ul class="terms">${visitItems(visits, card)}</ul>
+    ${card.note ? `<p class="muted">${escapeHtml(card.note)}</p>` : ""}
+    ${pending.length ? `<p class="muted">${pending.length} Termin${pending.length === 1 ? "" : "e"} für die nächste Karte vorgemerkt</p>` : ""}
   </section>`;
 }
 
@@ -438,7 +451,7 @@ function archiveView() {
     const countLabel = closed === 1 ? "1 Karte abgeschlossen" : `${closed} Karten abgeschlossen`;
     const span = archiveSpan(cards);
     return `<article class="person archive-person">
-      <button data-action="open" data-id="${person.id}" style="background:transparent;border:0;text-align:left;padding:0">
+      <button class="person-main" data-action="open" data-id="${person.id}">
         <strong>${escapeHtml(personName(person))}</strong>
         <small>${countLabel}</small>
         ${span ? `<small>${escapeHtml(span)}</small>` : ""}
@@ -451,8 +464,8 @@ function archiveView() {
   }).join("");
   return `<header class="top"><h1>Archiv</h1></header>
     <button class="back" data-action="back">Zurück</button>
-    <p class="muted" style="margin-bottom:12px">Hier liegen archivierte Teilnehmer. Ein Tipp zeigt die Karten und Termine. Löschen entfernt die Person vollständig.</p>
-    ${rows || `<div class="panel"><p>Niemand ist archiviert.</p></div>`}`;
+    <p class="muted intro">Hier liegen archivierte Teilnehmer. Ein Tipp zeigt die Karten und Termine. Löschen entfernt die Person vollständig.</p>
+    <div class="list">${rows || `<div class="panel"><p>Niemand ist archiviert.</p></div>`}</div>`;
 }
 
 function historyBlock(cards) {
@@ -462,17 +475,18 @@ function historyBlock(cards) {
     const visits = db.attendances.filter((item) => item.cardId === card.id && !item.pendingNext);
     const endLabel = { renewed: "verlängert", expired: "abgelaufen", ended: "gekündigt" }[card.closed.reason] || "abgeschlossen";
     return `<li><button class="card-link" data-action="expand" data-id="${card.id}" aria-expanded="${open}">Start KW ${card.startWeek}/${card.startYear} · ${endLabel}</button>
-      ${open ? `<h2 style="margin-top:14px">Termine</h2><ul class="terms">${visitItems(visits, card)}</ul>${card.note ? `<p class="muted">${escapeHtml(card.note)}</p>` : ""}` : ""}</li>`;
+      ${open ? `<h3 class="sub-title">Termine</h3><ul class="terms">${visitItems(visits, card)}</ul>${card.note ? `<p class="muted">${escapeHtml(card.note)}</p>` : ""}` : ""}</li>`;
   }).join("")}</ul></section>`;
 }
 
 function settingsView() {
   return `${top("Einstellungen")}
     <form class="panel" data-form="settings">
+      <h2>Stunden und Preis</h2>
       <label>Kartenpreis in Euro</label>
       <input name="price" type="number" min="0" step="1" value="${db.settings.price}">
       ${db.settings.slots.map((slot, index) => `<div class="grid-2"><div><label>Stunde ${index + 1}</label><input name="name${index}" value="${escapeHtml(slot.name)}"></div><div><label>Wochentag</label><select name="day${index}">${weekdayOptions(slot.weekday)}</select></div></div>`).join("")}
-      <button class="primary" type="submit">Sichern</button>
+      <div class="form-actions"><button class="primary" type="submit">Sichern</button></div>
     </form>
     <div class="panel">
       <h2>Sicherung</h2>
@@ -490,7 +504,7 @@ function settingsView() {
     <div class="panel">
       <h2>Excel per E-Mail</h2>
       <p class="muted">Erzeugt Laufzeiten, die Jahresblätter und Statistik. Im Teilen-Menü Mail wählen.</p>
-      <button class="primary" data-action="excel">Excel teilen</button>
+      <div class="row-actions"><button class="primary" data-action="excel">Excel teilen</button></div>
     </div>`;
 }
 
@@ -499,7 +513,7 @@ function codePanel() {
     return `<div class="panel">
       <h2>Code-Schutz</h2>
       <p class="muted">Mit einem 6-stelligen Code werden die Daten verschlüsselt gespeichert. Die App fragt beim Öffnen und nach 5 Minuten im Hintergrund danach.</p>
-      <button class="primary" data-action="code-set">Code festlegen</button>
+      <div class="row-actions"><button class="primary" data-action="code-set">Code festlegen</button></div>
     </div>`;
   }
   return `<div class="panel">
