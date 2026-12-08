@@ -45,6 +45,7 @@ let expandedCardId = null;
 let statYear = todayWeek().year;
 let dialog = null;
 let pickerMonth = null;
+let notice = "";
 
 const weekdays = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 
@@ -430,7 +431,8 @@ function settingsView() {
     <div class="panel">
       <h2>Excel einlesen</h2>
       <p class="muted">Übernimmt Laufzeiten und die Jahresblätter ab 2022. Gespeichert wird nur, was in der Tabelle steht: Karte, Stundenanzahl, Notiz und Urlaubswochen. Einzelne Termine legt die App dabei nicht an.</p>
-      <label>Excel-Datei wählen</label><input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" data-action="import-excel">
+      <label>Excel-Datei wählen</label><input type="file" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/octet-stream" data-action="import-excel">
+      ${notice ? `<p>${escapeHtml(notice)}</p>` : ""}
     </div>
     <div class="panel">
       <h2>Excel per E-Mail</h2>
@@ -465,7 +467,7 @@ function escapeHtml(value) {
 
 app.addEventListener("click", (event) => {
   const target = event.target.closest("[data-action]");
-  if (!target) return;
+  if (!target || target.matches("input[type=file]")) return;
   const action = target.dataset.action;
   if (action === "week") week = addWeeks(week, Number(target.dataset.delta));
   if (action === "today-week") {
@@ -527,8 +529,12 @@ app.addEventListener("change", (event) => {
     statYear = Number(event.target.value);
     render();
   }
-  if (event.target.dataset.action === "restore") restoreBackup(event.target.files[0]);
-  if (event.target.dataset.action === "import-excel") importExcelFile(event.target.files[0]);
+  if (event.target.dataset.action === "restore") restoreBackup(event.target.files?.[0]);
+  if (event.target.dataset.action === "import-excel") {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    importExcelFile(file);
+  }
 });
 
 app.addEventListener("submit", (event) => {
@@ -667,10 +673,17 @@ async function restoreBackup(file) {
 }
 
 async function importExcelFile(file) {
-  if (!file) return;
+  if (!file) {
+    dialog = { title: "Excel", body: "Die Datei wurde nicht übernommen. Bitte erneut wählen.", confirm: "Verstanden", onSubmit: () => { dialog = null; render(); } };
+    render();
+    return;
+  }
+  notice = "Die Excel-Datei wird gelesen…";
+  render();
   try {
     const sheets = await readWorkbook(await file.arrayBuffer());
     const result = importSheets(db, sheets);
+    notice = "";
     if (!result.summary.cards) {
       dialog = { title: "Excel", body: "In der Datei waren keine Karten ab 2022.", confirm: "Verstanden", onSubmit: () => { dialog = null; render(); } };
       render();
@@ -685,7 +698,8 @@ async function importExcelFile(file) {
     screen = "week";
     commit(result.state);
   } catch {
-    dialog = { title: "Excel", body: "Diese Datei lässt sich nicht lesen.", confirm: "Verstanden", onSubmit: () => { dialog = null; render(); } };
+    notice = "";
+    dialog = { title: "Excel", body: "Diese Datei lässt sich nicht lesen. Es muss die Arbeitsmappe mit den Laufzeiten sein.", confirm: "Verstanden", onSubmit: () => { dialog = null; render(); } };
     render();
   }
 }
