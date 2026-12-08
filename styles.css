@@ -96,6 +96,7 @@ h1, h2, p { margin: 0; }
 }
 .outline[aria-pressed="true"] { color: var(--clay); border-color: var(--sand); }
 .ausfall-note { margin: 0 0 8px; }
+.present-count { margin: 14px 0 8px; color: var(--muted); font-weight: 600; }
 .segment button[aria-pressed="true"], .chip-on { background: var(--sage); color: white; }
 
 .panel, .person, .stat-card {

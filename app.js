@@ -138,6 +138,9 @@ function weekView() {
   const rows = visibleParticipants(db, asOf());
   const whole = weekCancelled(db, week.year, week.week);
   const slotOff = slot && slotCancelled(db, week.year, week.week, slot.id);
+  const presentCount = slot ? rows.filter((row) => row.card && db.attendances.some(
+    (item) => item.cardId === row.card.id && item.slotId === slot.id && item.year === week.year && item.week === week.week,
+  )).length : 0;
   const list = rows.map((row) => personRow(row, slot, whole || slotOff)).join("") || `<div class="panel"><p>Noch keine Teilnehmer. Lege die erste Karte an.</p></div>`;
   return `${top("Woche", true)}
     <div class="week-bar">
@@ -154,7 +157,7 @@ function weekView() {
       <button class="outline" data-action="ausfall-week" aria-pressed="${whole}">${whole ? "Woche findet statt" : "Ganze Woche fällt aus"}</button>
       ${whole ? "" : `<button class="outline" data-action="ausfall-slot" aria-pressed="${slotOff}">${slotOff ? "Termin findet statt" : "Dieser Termin fällt aus"}</button>`}
     </div>
-    <div style="height:12px"></div>
+    <p class="present-count">${presentCount} Teilnehmer anwesend</p>
     ${list}`;
 }
 
