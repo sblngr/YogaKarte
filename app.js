@@ -1,0 +1,718 @@
+import { addWeeks, formatLong, fromYMD, inclusiveWeeks, same, todayWeek, weekDate, weeksInYear, ymd } from "./js/isoWeek.js";
+import { workbookBytes } from "./js/excel.js";
+import {
+  addParticipant,
+  archiveParticipant,
+  cancelCard,
+  closeEndedCard,
+  confirmPayment,
+  currentCard,
+  emptyState,
+  evaluateCard,
+  hintText,
+  normalizeAll,
+  removePause,
+  RHYTHM,
+  rhythmLabel,
+  setPause,
+  startFreshCard,
+  statusLine,
+  successorOf,
+  toggleAttendance,
+  toggleAusfall,
+  undoCancellation,
+  undoPayment,
+  updateCardStart,
+  updateParticipant,
+  visibleParticipants,
+  weekCancelled,
+  slotCancelled,
+} from "./js/model.js";
+import { averageRedemption, cancellations, droppedWeeks, newcomers, soldCards, yearsInState } from "./js/stats.js";
+import { importSheets } from "./js/importExcel.js";
+import { loadState, saveState } from "./js/store.js";
+import { readWorkbook } from "./js/xlsxRead.js";
+
+const app = document.querySelector("#app");
+const tabs = document.querySelector("#tabs");
+let db = emptyState();
+let screen = "week";
+let week = todayWeek();
+let slotIndex = 0;
+let selectedId = null;
+let returnScreen = "week";
+let expandedCardId = null;
+let statYear = todayWeek().year;
+let dialog = null;
+let pickerMonth = null;
+
+const weekdays = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+
+function asOf() {
+  return todayWeek();
+}
+
+function commit(next) {
+  db = normalizeAll(next);
+  saveState(db);
+  render();
+}
+
+function personName(person) {
+  return `${person.firstName} ${person.lastName}`;
+}
+
+function deDate(iso) {
+  const [year, month, day] = iso.split("-");
+  return `${Number(day)}.${Number(month)}.${year}`;
+}
+
+function slotName(slotId) {
+  return db.settings.slots.find((slot) => slot.id === slotId)?.name || "Stunde";
+}
+
+function runtimeLabel(counted) {
+  if (counted < 1) return "noch keine der 26 Wochen";
+  return `Woche ${Math.min(counted, 26)} von 26`;
+}
+
+function visitItems(visits, card) {
+  const dated = visits.map((item) => `<li>${deDate(item.date)} · KW ${item.week}/${item.year} · ${escapeHtml(slotName(item.slotId))}</li>`).join("");
+  const recorded = Number.isInteger(card?.recordedVisits)
+    ? `<li>${card.recordedVisits} besuchte Stunden aus der Tabelle</li>`
+    : "";
+  return recorded + dated || "<li>Noch keine Termine</li>";
+}
+
+function hintCount() {
+  return visibleParticipants(db, asOf()).filter((row) => row.evaluation?.hint && !row.evaluation.paused).length;
+}
+
+function render() {
+  tabs.hidden = !db.settings.ready;
+  tabs.querySelector('[data-screen="hints"] .badge')?.remove();
+  const count = hintCount();
+  if (count) {
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = String(count);
+    tabs.querySelector('[data-screen="hints"]').append(badge);
+  }
+  for (const button of tabs.querySelectorAll("button")) {
+    button.setAttribute("aria-selected", String(button.dataset.screen === screen));
+  }
+  if (!db.settings.ready) {
+    app.innerHTML = setupView();
+    return;
+  }
+  if (screen === "week") app.innerHTML = weekView();
+  else if (screen === "hints") app.innerHTML = hintsView();
+  else if (screen === "stats") app.innerHTML = statsView();
+  else if (screen === "detail") app.innerHTML = detailView();
+  else if (screen === "archive") app.innerHTML = archiveView();
+  else app.innerHTML = settingsView();
+  if (dialog) app.insertAdjacentHTML("beforeend", dialogHtml());
+}
+
+function setupView() {
+  return `<form class="panel" data-form="setup">
+    <h1>Yoga-Karten</h1>
+    <p class="muted">Lege die beiden Stunden fest. Voreingestellt sind Mittwoch und Donnerstag.</p>
+    ${db.settings.slots.map((slot, index) => `<div class="grid-2">
+      <div><label>Name der ${index + 1}. Stunde</label><input name="name${index}" value="${escapeHtml(slot.name)}" required></div>
+      <div><label>Wochentag</label><select name="day${index}">${weekdayOptions(slot.weekday)}</select></div>
+    </div>`).join("")}
+    <div class="form-actions"><button class="primary" type="submit">Weiter</button></div>
+  </form>`;
+}
+
+function weekdayOptions(selected) {
+  return weekdays.map((name, index) => `<option value="${index + 1}" ${index + 1 === selected ? "selected" : ""}>${name}</option>`).join("");
+}
+
+function weekView() {
+  const slot = db.settings.slots[slotIndex];
+  const rows = visibleParticipants(db, asOf());
+  const whole = weekCancelled(db, week.year, week.week);
+  const slotOff = slot && slotCancelled(db, week.year, week.week, slot.id);
+  const list = rows.map((row) => personRow(row, slot, whole || slotOff)).join("") || `<div class="panel"><p>Noch keine Teilnehmer. Lege die erste Karte an.</p></div>`;
+  return `${top("Woche", true)}
+    <div class="week-bar">
+      <button class="nav-arrow" data-action="week" data-delta="-1" aria-label="Vorige Woche">&lt;</button>
+      <button class="week-label" data-action="open-picker">${formatLong(week)}</button>
+      <button class="nav-arrow" data-action="week" data-delta="1" aria-label="Nächste Woche">&gt;</button>
+    </div>
+    ${same(week, asOf()) ? "" : `<button class="jump-today" data-action="today-week">Aktuelle KW</button>`}
+    ${pickerMonth ? weekPicker() : ""}
+    <div class="segment">${db.settings.slots.map((item, index) => `<button class="secondary" data-action="slot" data-index="${index}" aria-pressed="${index === slotIndex}">${escapeHtml(item.name)}</button>`).join("")}</div>
+    ${whole ? `<p class="ausfall-note">Diese Woche fällt aus. Sie zählt bei niemandem zur Laufzeit.</p>` : ""}
+    ${slotOff && !whole ? `<p class="ausfall-note">Dieser Termin fällt aus. Die Kalenderwoche zählt weiter.</p>` : ""}
+    <div class="row-actions">
+      <button class="outline" data-action="ausfall-week" aria-pressed="${whole}">${whole ? "Woche findet statt" : "Ganze Woche fällt aus"}</button>
+      ${whole ? "" : `<button class="outline" data-action="ausfall-slot" aria-pressed="${slotOff}">${slotOff ? "Termin findet statt" : "Dieser Termin fällt aus"}</button>`}
+    </div>
+    <div style="height:12px"></div>
+    ${list}`;
+}
+
+const monthNames = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+
+function weekPicker() {
+  const { year, month } = pickerMonth;
+  const first = new Date(Date.UTC(year, month - 1, 1));
+  const offset = (first.getUTCDay() || 7) - 1;
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const cells = [];
+  for (let index = 0; index < offset; index += 1) cells.push(new Date(Date.UTC(year, month - 1, 1 - (offset - index))));
+  for (let day = 1; day <= daysInMonth; day += 1) cells.push(new Date(Date.UTC(year, month - 1, day)));
+  while (cells.length % 7) {
+    const last = cells.at(-1);
+    cells.push(new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), last.getUTCDate() + 1)));
+  }
+  const rows = [];
+  for (let index = 0; index < cells.length; index += 7) {
+    const days = cells.slice(index, index + 7);
+    const kw = fromYMD(days[0].getUTCFullYear(), days[0].getUTCMonth() + 1, days[0].getUTCDate());
+    rows.push({ kw, days });
+  }
+  const yogaDays = new Set(db.settings.slots.map((slot) => slot.weekday));
+  const body = rows.map(({ kw, days }) => {
+    const current = same(kw, week);
+    const cellsHtml = days.map((date) => {
+      const iso = ymd(date);
+      const outside = date.getUTCMonth() + 1 !== month;
+      const chosen = fromYMD(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
+      const weekday = date.getUTCDay() || 7;
+      const offered = yogaDays.has(weekday);
+      const selected = same(chosen, week) && offered;
+      return `<td class="${offered ? "yoga" : ""}"><button data-action="pick-day" data-date="${iso}" class="${outside ? "outside" : ""} ${selected ? "in-week" : ""}">${date.getUTCDate()}</button></td>`;
+    }).join("");
+    return `<tr class="${current ? "current" : ""}"><th class="kw">${kw.week}</th>${cellsHtml}</tr>`;
+  }).join("");
+  return `<section class="picker">
+    <div class="picker-head">
+      <button class="nav-arrow" data-action="picker-month" data-delta="-1" aria-label="Voriger Monat">&lt;</button>
+      <strong>${monthNames[month - 1]} ${year}</strong>
+      <button class="nav-arrow" data-action="picker-month" data-delta="1" aria-label="Nächster Monat">&gt;</button>
+    </div>
+    <table class="picker-grid">
+      <thead><tr><th class="kw">KW</th>${["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((label, index) => `<th class="${yogaDays.has(index + 1) ? "yoga" : ""}">${label}</th>`).join("")}</tr></thead>
+      <tbody>${body}</tbody>
+    </table>
+  </section>`;
+}
+
+function personRow(row, slot, locked) {
+  if (!row.card) {
+    return `<article class="person">
+      <button class="check" disabled aria-label="Keine laufende Karte"></button>
+      <button data-action="open" data-id="${row.person.id}" style="background:transparent;border:0;text-align:left;padding:0">
+        <strong>${escapeHtml(personName(row.person))}</strong>
+        <small>Start KW ${row.person.startWeek}/${row.person.startYear} · ${rhythmLabel(row.person.rhythm)}</small><br>
+        <small>Keine laufende Karte</small>
+      </button>
+      <button class="text-button" data-action="open" data-id="${row.person.id}">Info</button>
+    </article>`;
+  }
+  const present = db.attendances.some(
+    (item) => item.cardId === row.card.id && item.slotId === slot.id && item.year === week.year && item.week === week.week,
+  );
+  const hot = row.evaluation.hint && !row.evaluation.paused;
+  const line = statusLine(row.person, row.card, row.evaluation);
+  const disabled = locked || row.evaluation.phase === "endedNoCharge";
+  return `<article class="person ${hot ? "hot" : ""} ${row.evaluation.paused ? "paused" : ""}">
+    <button class="check ${present ? "on" : ""}" data-action="attend" data-id="${row.person.id}" ${disabled ? "disabled" : ""} aria-pressed="${present}">${present ? "✓" : ""}</button>
+    <button data-action="attend" data-id="${row.person.id}" ${disabled ? "disabled" : ""} style="background:transparent;border:0;text-align:left;padding:0">
+      <strong>${escapeHtml(personName(row.person))}</strong>
+      <small>Start KW ${row.person.startWeek}/${row.person.startYear} · ${rhythmLabel(row.person.rhythm)}</small><br>
+      <small>${row.evaluation.attendanceCount} von 10 · ${runtimeLabel(row.evaluation.countedWeeks)}${line ? ` · ${escapeHtml(line)}` : ""}</small>
+    </button>
+    <button class="text-button" data-action="open" data-id="${row.person.id}">Info</button>
+  </article>`;
+}
+
+function hintsView() {
+  const groups = [
+    ["geld", "Bitte Geld mitbringen"],
+    ["abbuchen", "Bitte abbuchen"],
+    ["abgelaufen", "Karte abgelaufen"],
+  ];
+  const rows = visibleParticipants(db, asOf()).filter((row) => row.evaluation?.hint);
+  const blocks = groups.map(([id, title]) => {
+    const items = rows.filter((row) => row.evaluation.hint === id);
+    if (!items.length) return "";
+    return `<h2 style="margin:16px 0 8px">${title}</h2>${items.map((row) => `<button class="person" data-action="open" data-id="${row.person.id}"><span></span><span><strong>${escapeHtml(personName(row.person))}</strong><small>Start KW ${row.person.startWeek}/${row.person.startYear}<br>${escapeHtml(hintText(row.person, row.evaluation))}</small></span><span>›</span></button>`).join("")}`;
+  }).join("");
+  return `${top("Hinweise")}${blocks || `<div class="panel"><p>Keine offenen Hinweise.</p></div>`}`;
+}
+
+function statsView() {
+  const years = yearsInState(db);
+  if (!years.includes(statYear)) statYear = years[0] || asOf().year;
+  const average = averageRedemption(db, statYear);
+  const fresh = newcomers(db, statYear);
+  const stops = cancellations(db, statYear);
+  const drops = droppedWeeks(db, statYear);
+  return `${top("Statistik")}
+    <label>Kalenderjahr</label>
+    <select data-action="stat-year">${years.map((year) => `<option ${year === statYear ? "selected" : ""}>${year}</option>`).join("") || `<option>${statYear}</option>`}</select>
+    <div class="stat-card"><strong>${soldCards(db, statYear).length}</strong><div class="muted">verkaufte Karten, laufende mitgezählt</div></div>
+    <div class="stat-card"><strong>${average ? `${average.average.toLocaleString("de-DE")} Wochen` : "–"}</strong><div class="muted">durchschnittliche Einlösung${average ? `, ${average.count} Karten` : ""}</div></div>
+    <div class="stat-card"><strong>${fresh.length} Neuzugänge</strong><ul class="terms">${fresh.map((person) => `<li>${escapeHtml(personName(person))}, Start KW ${person.startWeek}</li>`).join("") || "<li>Keine</li>"}</ul></div>
+    <div class="stat-card"><strong>${stops.length} Kündigungen</strong><ul class="terms">${stops.map((row) => `<li>${escapeHtml(personName(row.person))}${row.week ? `, KW ${row.week}` : ""}</li>`).join("") || "<li>Keine</li>"}</ul></div>
+    <div class="stat-card"><strong>Ausgefallene Wochen</strong><p class="muted">${drops.map((item) => `KW ${item.week}`).join(", ") || "Keine ganze Woche"}</p></div>`;
+}
+
+function detailView() {
+  const person = db.participants.find((item) => item.id === selectedId);
+  if (!person) return top("Teilnehmer");
+  const card = currentCard(db, person.id, asOf()) || db.cards.filter((item) => item.participantId === person.id).at(-1);
+  const evaluation = card && !card.closed ? evaluateCard(db, card, asOf()) : null;
+  const history = db.cards.filter((item) => item.participantId === person.id && item.closed);
+  return `<button class="back" data-action="back">Zurück</button>
+    <form class="panel" data-form="person">
+      <div class="grid-2">
+        <div><label>Vorname</label><input name="firstName" value="${escapeHtml(person.firstName)}" required></div>
+        <div><label>Nachname</label><input name="lastName" value="${escapeHtml(person.lastName)}" required></div>
+      </div>
+      <label>Zahlungsart</label>
+      <select name="payment"><option value="lastschrift" ${person.payment === "lastschrift" ? "selected" : ""}>Lastschrift</option><option value="bar" ${person.payment === "bar" ? "selected" : ""}>Bar</option></select>
+      <label>Kommt in der Regel</label>
+      <select name="rhythm">${RHYTHM.map((item) => `<option value="${item.id}" ${person.rhythm === item.id ? "selected" : ""}>${item.label}</option>`).join("")}</select>
+      ${card && !card.closed ? `<div class="grid-2"><div><label>Start-KW</label><input name="startWeek" type="number" min="1" max="53" value="${card.startWeek}"></div><div><label>Startjahr</label><input name="startYear" type="number" value="${card.startYear}"></div></div>` : `<p class="muted">Start KW ${person.startWeek}/${person.startYear}</p>`}
+      <button class="primary" type="submit">Speichern</button>
+    </form>
+    ${evaluation ? progressBlock(person, card, evaluation) : ""}
+    ${card ? pauseBlock(card) : ""}
+    ${historyBlock(history)}
+    <div class="row-actions">
+      ${person.archived ? `<button class="secondary" data-action="archive" data-id="${person.id}" data-value="0">Wieder aufnehmen</button>` : `<button class="secondary" data-action="archive" data-id="${person.id}" data-value="1">Archivieren</button>`}
+      ${!currentCard(db, person.id, asOf()) ? `<button class="primary" data-action="fresh">Neue Karte</button>` : ""}
+    </div>`;
+}
+
+function progressBlock(person, card, evaluation) {
+  const line = statusLine(person, card, evaluation);
+  const visits = db.attendances.filter((item) => item.cardId === card.id && !item.pendingNext);
+  const pending = db.attendances.filter((item) => item.cardId === card.id && item.pendingNext);
+  const canUndo = card.closed == null && successorReady(card);
+  return `<section class="panel">
+    <strong>${evaluation.attendanceCount} von 10 · ${runtimeLabel(evaluation.countedWeeks)}</strong>
+    <p class="muted">${line ? escapeHtml(line) : "Karte läuft"}</p>
+    <p class="muted">Ende voraussichtlich ${formatLong(evaluation.end)}</p>
+    ${evaluation.countedWeeks < 1 ? `<p class="muted">Gezählt wird ab der ersten Woche, die stattfindet. Das ist dann Woche 1 von 26.</p>` : ""}
+    <h2 style="margin-top:14px">Termine</h2>
+    <ul class="terms">${visitItems(visits, card)}</ul>
+    ${card.note ? `<p class="muted">${escapeHtml(card.note)}</p>` : ""}
+    ${pending.length ? `<p class="muted">${pending.length} Termin${pending.length === 1 ? "" : "e"} für die nächste Karte vorgemerkt</p>` : ""}
+    <div class="row-actions" style="margin-top:12px">
+      ${evaluation.hint ? `<button class="primary" data-action="pay" data-id="${card.id}">${person.payment === "bar" ? "Zahlung erhalten" : "Abgebucht"}</button>` : ""}
+      ${canUndo ? `<button class="secondary" data-action="undo-pay" data-id="${canUndo.id}">Bestätigung zurücknehmen</button>` : ""}
+      ${evaluation.phase === "endedNoCharge" ? `<button class="secondary" data-action="close-ended" data-id="${card.id}">Beenden und archivieren</button>` : ""}
+      ${!card.cancelled && !card.deferredCancellation && evaluation.phase !== "endedNoCharge" ? `<button class="danger" data-action="cancel" data-id="${card.id}">Kündigen</button>` : ""}
+      ${(card.cancelled || card.deferredCancellation) && !card.closed ? `<button class="secondary" data-action="undo-cancel" data-id="${card.id}">Kündigung zurücknehmen</button>` : ""}
+    </div>
+  </section>`;
+}
+
+function successorReady(card) {
+  const previous = db.cards.find((item) => item.closed?.successorId === card.id);
+  if (!previous || card.closed || card.pauses.length) return null;
+  if (db.attendances.some((item) => item.cardId === card.id)) return null;
+  return previous;
+}
+
+function pauseBlock(card) {
+  if (card.closed) return "";
+  const start = asOf();
+  const weeks = 4;
+  const endDate = ymd(weekDate(addWeeks(start, weeks - 1).year, addWeeks(start, weeks - 1).week, 7));
+  const rows = (card.pauses || []).map((pause) => {
+    const end = addWeeks({ year: pause.startYear, week: pause.startWeek }, pause.weeks - 1);
+    return `<li>${escapeHtml(pause.reason)} · KW ${pause.startWeek}/${pause.startYear} bis KW ${end.week}/${end.year}
+      <button class="text-button" data-action="delete-pause" data-card="${card.id}" data-pause="${pause.id}">Entfernen</button></li>`;
+  }).join("");
+  return `<form class="panel" data-form="pause" data-card="${card.id}">
+    <h2>Pausen-Feld</h2>
+    <div class="grid-2">
+      <div><label>Beginn-KW</label><input name="startWeek" type="number" min="1" max="53" value="${start.week}" required></div>
+      <div><label>Jahr</label><input name="startYear" type="number" value="${start.year}" required></div>
+    </div>
+    <label>Ende am</label><input name="endDate" type="date" value="${endDate}" required>
+    <label>Dauer in Wochen</label><input name="weeks" type="number" min="1" value="${weeks}" required>
+    <p class="muted" data-pause-preview>${escapeHtml(pauseSummary(start, weeks, endDate))}</p>
+    <label>Grund</label><input name="reason" list="reasons" placeholder="verletzt oder schwanger" required>
+    <datalist id="reasons"><option value="verletzt"><option value="schwanger"></datalist>
+    <button class="secondary" type="submit">Pause eintragen</button>
+    <ul class="terms">${rows}</ul>
+  </form>`;
+}
+
+function pauseSummary(start, weeks, endDateValue) {
+  if (!Number.isInteger(weeks) || weeks < 1) return "Das Enddatum liegt vor dem Beginn.";
+  const last = addWeeks(start, weeks - 1);
+  const sunday = ymd(weekDate(last.year, last.week, 7));
+  let note = `${weeks} ${weeks === 1 ? "Woche" : "Wochen"}, ${formatLong(start)} bis ${formatLong(last)}.`;
+  if (endDateValue && endDateValue !== sunday) {
+    const [year, month, day] = endDateValue.split("-").map(Number);
+    const chosen = fromYMD(year, month, day);
+    note += ` ${deDate(endDateValue)} liegt in ${formatLong(chosen)}. Gezählt wird die ganze Kalenderwoche, bis ${deDate(sunday)}.`;
+  }
+  return note;
+}
+
+function readPauseStart(form) {
+  return { year: Number(form.startYear.value), week: Number(form.startWeek.value) };
+}
+
+function syncPauseFields(form, source) {
+  const start = readPauseStart(form);
+  if (!start.year || !start.week) return;
+  if (source === "endDate" && form.endDate.value) {
+    const [year, month, day] = form.endDate.value.split("-").map(Number);
+    const weeks = inclusiveWeeks(start, fromYMD(year, month, day));
+    form.weeks.value = weeks == null ? "" : String(weeks);
+  } else {
+    const weeks = Number(form.weeks.value);
+    if (Number.isInteger(weeks) && weeks >= 1) {
+      const last = addWeeks(start, weeks - 1);
+      form.endDate.value = ymd(weekDate(last.year, last.week, 7));
+    }
+  }
+  const preview = form.querySelector("[data-pause-preview]");
+  if (preview) preview.textContent = pauseSummary(start, Number(form.weeks.value), form.endDate.value);
+}
+
+function archiveView() {
+  const people = db.participants.filter((person) => person.archived);
+  const rows = people.map((person) => {
+    const cards = db.cards.filter((card) => card.participantId === person.id);
+    const summary = cards.map((card) => `${card.closed ? "abgeschlossen" : "laufend"}, Start KW ${card.startWeek}/${card.startYear}`).join(", ") || "keine Karte";
+    return `<article class="person archive-person">
+      <button data-action="open" data-id="${person.id}" style="background:transparent;border:0;text-align:left;padding:0">
+        <strong>${escapeHtml(personName(person))}</strong>
+        <small>${cards.length} ${cards.length === 1 ? "Karte" : "Karten"} · ${escapeHtml(summary)}</small>
+      </button>
+      <button class="text-button" data-action="archive" data-id="${person.id}" data-value="0">Wieder aufnehmen</button>
+    </article>`;
+  }).join("");
+  return `<button class="back" data-action="back">Zurück</button>
+    <header class="top"><h1>Archiv</h1></header>
+    <p class="muted" style="margin-bottom:12px">Hier liegen beendete Kündigungen. Ein Tipp zeigt die Karten und Termine. Wieder aufnehmen holt die Person in die Wochenliste.</p>
+    ${rows || `<div class="panel"><p>Niemand ist archiviert.</p></div>`}`;
+}
+
+function historyBlock(cards) {
+  if (!cards.length) return "";
+  return `<section class="panel"><h2>Abgeschlossene Karten</h2>${cards.map((card) => {
+    const open = expandedCardId === card.id;
+    const visits = db.attendances.filter((item) => item.cardId === card.id && !item.pendingNext);
+    const endLabel = { renewed: "verlängert", expired: "abgelaufen", ended: "beendet ohne Abbuchung" }[card.closed.reason] || "abgeschlossen";
+    return `<button class="text-button" data-action="expand" data-id="${card.id}">Start KW ${card.startWeek}/${card.startYear} · ${endLabel}</button>
+      ${open ? `<h2 style="margin-top:14px">Termine</h2><ul class="terms">${visitItems(visits, card)}</ul>${card.note ? `<p class="muted">${escapeHtml(card.note)}</p>` : ""}` : ""}`;
+  }).join("")}</section>`;
+}
+
+function settingsView() {
+  return `${top("Einstellungen")}
+    <form class="panel" data-form="settings">
+      <label>Kartenpreis in Euro</label>
+      <input name="price" type="number" min="0" step="1" value="${db.settings.price}">
+      ${db.settings.slots.map((slot, index) => `<div class="grid-2"><div><label>Stunde ${index + 1}</label><input name="name${index}" value="${escapeHtml(slot.name)}"></div><div><label>Wochentag</label><select name="day${index}">${weekdayOptions(slot.weekday)}</select></div></div>`).join("")}
+      <button class="primary" type="submit">Sichern</button>
+    </form>
+    <div class="panel">
+      <h2>Sicherung</h2>
+      <p class="muted">Die Datei kannst du in der Dateien-App ablegen und später wieder einlesen.</p>
+      <div class="row-actions"><button class="secondary" data-action="backup">Sicherung speichern</button></div>
+      <label>Sicherung einlesen</label><input type="file" accept="application/json" data-action="restore">
+    </div>
+    <div class="panel">
+      <h2>Excel einlesen</h2>
+      <p class="muted">Übernimmt Laufzeiten und die Jahresblätter ab 2022. Gespeichert wird nur, was in der Tabelle steht: Karte, Stundenanzahl, Notiz und Urlaubswochen. Einzelne Termine legt die App dabei nicht an.</p>
+      <label>Excel-Datei wählen</label><input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" data-action="import-excel">
+    </div>
+    <div class="panel">
+      <h2>Excel per E-Mail</h2>
+      <p class="muted">Erzeugt Laufzeiten, die Jahresblätter und Statistik. Im Teilen-Menü Mail wählen.</p>
+      <button class="primary" data-action="excel">Excel teilen</button>
+    </div>`;
+}
+
+function top(title, withAdd = false) {
+  return `<header class="top"><h1>${title}</h1><div class="row-actions">
+    ${withAdd ? `<button class="text-button" data-action="archive-list">Archiv${archiveCount() ? ` ${archiveCount()}` : ""}</button><button class="icon-button" data-action="add" aria-label="Teilnehmer anlegen">+</button>` : ""}
+    <button class="icon-button" data-action="settings" aria-label="Einstellungen">⚙</button>
+  </div></header>`;
+}
+
+function archiveCount() {
+  return db.participants.filter((person) => person.archived).length;
+}
+
+function dialogHtml() {
+  return `<div class="modal"><form class="sheet" data-form="dialog">
+    <h2>${escapeHtml(dialog.title)}</h2>
+    <p class="muted">${escapeHtml(dialog.body)}</p>
+    ${dialog.fields || ""}
+    <div class="form-actions"><button class="secondary" type="button" data-action="dialog-cancel">Abbrechen</button><button class="primary" type="submit">${escapeHtml(dialog.confirm || "Weiter")}</button></div>
+  </form></div>`;
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+}
+
+app.addEventListener("click", (event) => {
+  const target = event.target.closest("[data-action]");
+  if (!target) return;
+  const action = target.dataset.action;
+  if (action === "week") week = addWeeks(week, Number(target.dataset.delta));
+  if (action === "today-week") {
+    week = todayWeek();
+    pickerMonth = null;
+  }
+  if (action === "open-picker") {
+    if (pickerMonth) pickerMonth = null;
+    else {
+      const monday = weekDate(week.year, week.week, 1);
+      pickerMonth = { year: monday.getUTCFullYear(), month: monday.getUTCMonth() + 1 };
+    }
+  }
+  if (action === "picker-month" && pickerMonth) {
+    const cursor = new Date(Date.UTC(pickerMonth.year, pickerMonth.month - 1 + Number(target.dataset.delta), 1));
+    pickerMonth = { year: cursor.getUTCFullYear(), month: cursor.getUTCMonth() + 1 };
+  }
+  if (action === "pick-day") {
+    const [year, month, day] = target.dataset.date.split("-").map(Number);
+    week = fromYMD(year, month, day);
+    pickerMonth = null;
+  }
+  if (action === "slot") slotIndex = Number(target.dataset.index);
+  if (action === "attend") commit(toggleAttendance(db, target.dataset.id, db.settings.slots[slotIndex].id, week, asOf()));
+  if (action === "open") {
+    returnScreen = screen === "archive" ? "archive" : "week";
+    selectedId = target.dataset.id;
+    screen = "detail";
+  }
+  if (action === "back") screen = returnScreen;
+  if (action === "archive-list") screen = "archive";
+  if (action === "settings") screen = "settings";
+  if (action === "add") openNewParticipant();
+  if (action === "ausfall-week") commit(toggleAusfall(db, week, null));
+  if (action === "ausfall-slot") commit(toggleAusfall(db, week, db.settings.slots[slotIndex].id));
+  if (action === "pay") commit(confirmPayment(db, target.dataset.id, asOf()));
+  if (action === "undo-pay") commit(undoPayment(db, target.dataset.id));
+  if (action === "close-ended") commit(closeEndedCard(db, target.dataset.id, asOf()));
+  if (action === "cancel") askCancel(target.dataset.id);
+  if (action === "undo-cancel") commit(undoCancellation(db, target.dataset.id));
+  if (action === "archive") commit(archiveParticipant(db, target.dataset.id || selectedId, target.dataset.value === "1"));
+  if (action === "fresh") commit(startFreshCard(db, selectedId, asOf()));
+  if (action === "expand") expandedCardId = expandedCardId === target.dataset.id ? null : target.dataset.id;
+  if (action === "delete-pause") commit(removePause(db, target.dataset.card, target.dataset.pause));
+  if (action === "backup") downloadBackup();
+  if (action === "excel") shareExcel();
+  if (action === "dialog-cancel") dialog = null;
+  if (action !== "attend" && action !== "ausfall-week" && action !== "ausfall-slot" && action !== "pay" && action !== "undo-pay" && action !== "close-ended" && action !== "undo-cancel" && action !== "archive" && action !== "fresh" && action !== "delete-pause") render();
+});
+
+app.addEventListener("input", (event) => {
+  const form = event.target.closest('[data-form="pause"]');
+  if (!form || !event.target.name) return;
+  syncPauseFields(form, event.target.name);
+});
+
+app.addEventListener("change", (event) => {
+  if (event.target.dataset.action === "stat-year") {
+    statYear = Number(event.target.value);
+    render();
+  }
+  if (event.target.dataset.action === "restore") restoreBackup(event.target.files[0]);
+  if (event.target.dataset.action === "import-excel") importExcelFile(event.target.files[0]);
+});
+
+app.addEventListener("submit", (event) => {
+  const form = event.target;
+  event.preventDefault();
+  const data = new FormData(form);
+  if (form.dataset.form === "setup" || form.dataset.form === "settings") {
+    db.settings.slots = db.settings.slots.map((slot, index) => ({
+      ...slot,
+      name: String(data.get(`name${index}`) || slot.name),
+      weekday: Number(data.get(`day${index}`)),
+    }));
+    if (form.dataset.form === "settings") db.settings.price = Number(data.get("price")) || 0;
+    db.settings.ready = true;
+    commit(db);
+    if (form.dataset.form === "setup") screen = "week";
+  }
+  if (form.dataset.form === "person") savePerson(data);
+  if (form.dataset.form === "pause") savePause(form.dataset.card, data);
+  if (form.dataset.form === "dialog" && dialog?.onSubmit) dialog.onSubmit(data);
+});
+
+tabs.addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  screen = button.dataset.screen;
+  render();
+});
+
+function savePerson(data) {
+  let next = updateParticipant(db, selectedId, {
+    firstName: data.get("firstName"),
+    lastName: data.get("lastName"),
+    payment: data.get("payment"),
+    rhythm: data.get("rhythm"),
+  });
+  const card = currentCard(next, selectedId, asOf());
+  if (card && data.get("startWeek")) {
+    next = updateCardStart(next, card.id, { year: Number(data.get("startYear")), week: Number(data.get("startWeek")) });
+  }
+  commit(next);
+}
+
+function savePause(cardId, data) {
+  const start = { year: Number(data.get("startYear")), week: Number(data.get("startWeek")) };
+  const endDate = String(data.get("endDate") || "");
+  let weeks = Number(data.get("weeks"));
+  if (endDate) {
+    const [year, month, day] = endDate.split("-").map(Number);
+    weeks = inclusiveWeeks(start, fromYMD(year, month, day));
+  }
+  if (weeks == null) {
+    dialog = { title: "Pause", body: "Das Enddatum liegt vor dem Beginn.", confirm: "Verstanden", onSubmit: () => { dialog = null; render(); } };
+    render();
+    return;
+  }
+  const result = setPause(db, cardId, {
+    startYear: start.year,
+    startWeek: start.week,
+    weeks,
+    reason: String(data.get("reason") || ""),
+  });
+  if (result.error) {
+    dialog = { title: "Pause", body: result.error, confirm: "Verstanden", onSubmit: () => { dialog = null; render(); } };
+    render();
+    return;
+  }
+  commit(result.state);
+}
+
+function openNewParticipant() {
+  const now = asOf();
+  dialog = {
+    title: "Teilnehmer",
+    body: "Die erste Karte beginnt mit der Start-KW.",
+    confirm: "Anlegen",
+    fields: `<label>Vorname</label><input name="firstName" required>
+      <label>Nachname</label><input name="lastName" required>
+      <label>Zahlungsart</label><select name="payment"><option value="lastschrift">Lastschrift</option><option value="bar">Bar</option></select>
+      <label>Kommt in der Regel</label><select name="rhythm">${RHYTHM.map((item) => `<option value="${item.id}">${item.label}</option>`).join("")}</select>
+      <div class="grid-2"><div><label>Start-KW</label><input name="startWeek" type="number" min="1" max="${weeksInYear(now.year)}" value="${now.week}"></div><div><label>Jahr</label><input name="startYear" type="number" value="${now.year}"></div></div>`,
+    onSubmit: (data) => {
+      dialog = null;
+      commit(addParticipant(db, {
+        firstName: String(data.get("firstName") || ""),
+        lastName: String(data.get("lastName") || ""),
+        payment: data.get("payment"),
+        rhythm: data.get("rhythm"),
+        startYear: Number(data.get("startYear")),
+        startWeek: Number(data.get("startWeek")),
+      }));
+    },
+  };
+  render();
+}
+
+function askCancel(cardId) {
+  const card = db.cards.find((item) => item.id === cardId);
+  const evaluation = evaluateCard(db, card, asOf());
+  const later = evaluation.renewalMarker;
+  dialog = {
+    title: "Kündigen",
+    body: later
+      ? "Die aktuelle Karte wird noch abgerechnet. Die Kündigung gilt für die folgende Karte."
+      : "Diese Karte wird nicht verlängert und nicht mehr abgerechnet.",
+    confirm: "Kündigung speichern",
+    onSubmit: () => {
+      dialog = null;
+      commit(cancelCard(db, cardId, asOf(), asOf()));
+    },
+  };
+  render();
+}
+
+function downloadBackup() {
+  const blob = new Blob([JSON.stringify(db, null, 2)], { type: "application/json" });
+  const name = `YogaKarte-Sicherung-${ymd(new Date())}.json`;
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+async function restoreBackup(file) {
+  if (!file) return;
+  try {
+    const parsed = JSON.parse(await file.text());
+    if (!parsed.participants || !parsed.cards) return;
+    screen = "week";
+    commit(normalizeAll(parsed));
+  } catch {
+    dialog = { title: "Sicherung", body: "Diese Datei lässt sich nicht lesen.", confirm: "Verstanden", onSubmit: () => { dialog = null; render(); } };
+    render();
+  }
+}
+
+async function importExcelFile(file) {
+  if (!file) return;
+  try {
+    const sheets = await readWorkbook(await file.arrayBuffer());
+    const result = importSheets(db, sheets);
+    if (!result.summary.cards) {
+      dialog = { title: "Excel", body: "In der Datei waren keine Karten ab 2022.", confirm: "Verstanden", onSubmit: () => { dialog = null; render(); } };
+      render();
+      return;
+    }
+    dialog = {
+      title: "Excel eingelesen",
+      body: `${result.summary.cards} Karten von ${result.summary.people} Personen, davon ${result.summary.open} noch offen. Die Zahlungsart steht nicht in der Tabelle, neue Personen sind auf Lastschrift gestellt.`,
+      confirm: "Verstanden",
+      onSubmit: () => { dialog = null; render(); },
+    };
+    screen = "week";
+    commit(result.state);
+  } catch {
+    dialog = { title: "Excel", body: "Diese Datei lässt sich nicht lesen.", confirm: "Verstanden", onSubmit: () => { dialog = null; render(); } };
+    render();
+  }
+}
+
+async function shareExcel() {
+  const bytes = workbookBytes(db, asOf());
+  const file = new File([bytes], `YogaKarte-${ymd(new Date())}.xlsx`, {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  try {
+    if (navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title: "Yoga-Karten" });
+      return;
+    }
+  } catch {
+    return;
+  }
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js");
+
+loadState().then((stored) => {
+  db = stored ? normalizeAll(stored) : emptyState();
+  render();
+});

@@ -1,0 +1,248 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { addWeeks, fromYMD, inclusiveWeeks, weeksInYear, weekDistance } from "../js/isoWeek.js";
+import {
+  addParticipant,
+  archiveParticipant,
+  cancelCard,
+  closeEndedCard,
+  confirmPayment,
+  emptyState,
+  evaluateCard,
+  extensionWeeks,
+  excludedKeys,
+  openCardFor,
+  projectEnd,
+  removePause,
+  setPause,
+  toggleAttendance,
+  toggleAusfall,
+  undoCancellation,
+  undoPayment,
+  visibleParticipants,
+} from "../js/model.js";
+import { averageRedemption, cancellations, droppedWeeks, newcomers, soldCards } from "../js/stats.js";
+import { plainRows, workbookBytes, workbookSheets } from "../js/excel.js";
+
+const asOf = { year: 2026, week: 20 };
+
+function person(state, extra = {}) {
+  const next = addParticipant(state, {
+    firstName: extra.firstName || "Ada",
+    lastName: extra.lastName || "Muster",
+    payment: extra.payment || "lastschrift",
+    rhythm: extra.rhythm || "mi",
+    startYear: extra.year ?? 2026,
+    startWeek: extra.week ?? 10,
+  });
+  const created = next.participants.at(-1);
+  return { state: next, person: created, card: next.cards.find((card) => card.participantId === created.id) };
+}
+
+function attend(state, personId, count, start = { year: 2026, week: 10 }) {
+  let next = state;
+  let week = start;
+  for (let i = 0; i < count; i += 1) {
+    const already = next.attendances.some(
+      (item) => item.slotId === "slot-mi" && item.year === week.year && item.week === week.week,
+    );
+    if (!already) next = toggleAttendance(next, personId, "slot-mi", week, asOf);
+    week = addWeeks(week, 1);
+  }
+  return next;
+}
+
+test("ISO-Wochen über den Jahreswechsel und KW 53", () => {
+  assert.deepEqual(fromYMD(2026, 1, 1), { year: 2026, week: 1 });
+  assert.deepEqual(fromYMD(2025, 12, 29), { year: 2026, week: 1 });
+  assert.deepEqual(fromYMD(2026, 12, 31), { year: 2026, week: 53 });
+  assert.deepEqual(fromYMD(2021, 1, 1), { year: 2020, week: 53 });
+  assert.equal(weeksInYear(2026), 53);
+  assert.equal(weeksInYear(2025), 52);
+});
+
+test("Start KW 10: Woche 18, Woche 26 und Ablauf ab KW 36", () => {
+  const { state, card } = person(emptyState());
+  const view = evaluateCard(state, card, { year: 2026, week: 10 });
+  assert.equal(view.countedWeeks, 1);
+  assert.equal(evaluateCard(state, card, { year: 2026, week: 27 }).countedWeeks, 18);
+  assert.equal(evaluateCard(state, card, { year: 2026, week: 35 }).countedWeeks, 26);
+  assert.equal(evaluateCard(state, card, { year: 2026, week: 35 }).phase, "active");
+  const expired = evaluateCard(state, card, { year: 2026, week: 36 });
+  assert.equal(expired.countedWeeks, 27);
+  assert.equal(expired.phase, "chargeExpired");
+  assert.equal(expired.hint, "abgelaufen");
+  assert.equal(expired.renewalMarker, true);
+});
+
+test("Ausfall verschiebt 18 und 26, Überlapp mit Pause zählt einmal", () => {
+  let { state, person: ada, card } = person(emptyState());
+  state = toggleAusfall(state, { year: 2026, week: 12 }, null);
+  card = state.cards.find((item) => item.id === card.id);
+  assert.equal(evaluateCard(state, card, { year: 2026, week: 28 }).countedWeeks, 18);
+  assert.equal(evaluateCard(state, card, { year: 2026, week: 36 }).countedWeeks, 26);
+  state = toggleAusfall(state, { year: 2026, week: 12 }, null);
+  state = toggleAusfall(state, { year: 2026, week: 26 }, null);
+  const paused = setPause(state, card.id, { startYear: 2026, startWeek: 26, weeks: 7, reason: "verletzt" });
+  state = paused.state;
+  card = state.cards.find((item) => item.id === card.id);
+  const end = projectEnd({ year: 2026, week: 10 }, excludedKeys(card, state));
+  assert.equal(end.week, 42);
+  assert.equal(extensionWeeks({ year: 2026, week: 10 }, end, excludedKeys(card, state)), 7);
+  const during = evaluateCard(state, card, { year: 2026, week: 30 });
+  assert.equal(during.paused, true);
+  assert.equal(during.hint, null);
+  assert.equal(during.phase, "active");
+  state = attend(state, ada.id, 10);
+  card = state.cards.find((item) => item.id === card.id);
+  assert.equal(evaluateCard(state, card, { year: 2026, week: 30 }).phase, "active");
+  assert.equal(evaluateCard(state, card, { year: 2026, week: 33 }).phase, "chargeFull");
+});
+
+test("Marker bei 8 Teilnahmen und bei der 18. Woche, Bar erst ab 9", () => {
+  let built = person(emptyState(), { payment: "bar" });
+  built.state = attend(built.state, built.person.id, 7);
+  let card = openCardFor(built.state, built.person.id, asOf);
+  assert.equal(evaluateCard(built.state, card, { year: 2026, week: 16 }).renewalMarker, false);
+  assert.equal(evaluateCard(built.state, card, { year: 2026, week: 16 }).hint, null);
+  built.state = attend(built.state, built.person.id, 8);
+  card = openCardFor(built.state, built.person.id, asOf);
+  assert.equal(evaluateCard(built.state, card, { year: 2026, week: 17 }).renewalMarker, true);
+  assert.equal(evaluateCard(built.state, card, { year: 2026, week: 17 }).hint, null);
+  built.state = attend(built.state, built.person.id, 9);
+  card = openCardFor(built.state, built.person.id, asOf);
+  assert.equal(evaluateCard(built.state, card, { year: 2026, week: 18 }).hint, "geld");
+  let debit = person(emptyState(), { firstName: "Bea", lastName: "Last", payment: "lastschrift" });
+  debit.state = attend(debit.state, debit.person.id, 9);
+  card = openCardFor(debit.state, debit.person.id, asOf);
+  assert.equal(evaluateCard(debit.state, card, { year: 2026, week: 18 }).hint, null);
+  assert.equal(evaluateCard(debit.state, card, { year: 2026, week: 27 }).renewalMarker, true);
+});
+
+test("10. Teilnahme bucht ab, weitere Termine sind vorgemerkt", () => {
+  let built = person(emptyState());
+  built.state = attend(built.state, built.person.id, 10);
+  let card = openCardFor(built.state, built.person.id, asOf);
+  assert.equal(evaluateCard(built.state, card, { year: 2026, week: 19 }).phase, "chargeFull");
+  assert.equal(evaluateCard(built.state, card, { year: 2026, week: 19 }).hint, "abbuchen");
+  built.state = toggleAttendance(built.state, built.person.id, "slot-do", { year: 2026, week: 19 }, asOf);
+  card = openCardFor(built.state, built.person.id, asOf);
+  const view = evaluateCard(built.state, card, { year: 2026, week: 19 });
+  assert.equal(view.attendanceCount, 10);
+  assert.equal(view.pendingCount, 1);
+  const paid = confirmPayment(built.state, card.id, { year: 2026, week: 19 });
+  const closed = paid.cards.find((item) => item.id === card.id);
+  const successor = paid.cards.find((item) => item.id === closed.closed.successorId);
+  assert.equal(closed.closed.reason, "renewed");
+  assert.equal(paid.attendances.filter((item) => item.cardId === successor.id).length, 1);
+  const exact = person(emptyState(), { firstName: "Gita", lastName: "Zehn" });
+  const exactState = confirmPayment(attend(exact.state, exact.person.id, 10), exact.card.id, { year: 2026, week: 19 });
+  const exactCard = exactState.cards.find((item) => item.id === exact.card.id);
+  const undone = undoPayment(exactState, exact.card.id);
+  assert.equal(undone.cards.some((item) => item.id === exactCard.closed.successorId), false);
+  assert.equal(undone.cards.find((item) => item.id === exact.card.id).closed, null);
+});
+
+test("Kündigung vor dem Marker verhindert die Folgekarte", () => {
+  let built = person(emptyState());
+  built.state = attend(built.state, built.person.id, 3);
+  built.state = cancelCard(built.state, built.card.id, { year: 2026, week: 12 }, { year: 2026, week: 12 });
+  built.state = attend(built.state, built.person.id, 10);
+  const card = built.state.cards.find((item) => item.id === built.card.id);
+  const view = evaluateCard(built.state, card, { year: 2026, week: 20 });
+  assert.equal(view.phase, "endedNoCharge");
+  assert.equal(view.hint, null);
+  assert.equal(confirmPayment(built.state, card.id, asOf).cards.length, 1);
+});
+
+test("Kündigung nach dem Marker liegt auf der Folgekarte", () => {
+  let built = person(emptyState());
+  built.state = attend(built.state, built.person.id, 8);
+  built.state = cancelCard(built.state, built.card.id, { year: 2026, week: 17 }, { year: 2026, week: 17 });
+  const marked = built.state.cards.find((item) => item.id === built.card.id);
+  assert.equal(marked.cancelled, null);
+  assert.deepEqual(marked.deferredCancellation, { year: 2026, week: 17 });
+  built.state = attend(built.state, built.person.id, 10);
+  const paid = confirmPayment(built.state, built.card.id, { year: 2026, week: 19 });
+  const successor = paid.cards.find((item) => item.participantId === built.person.id && !item.closed);
+  assert.deepEqual(successor.cancelled, { year: 2026, week: 17 });
+  const cleared = undoCancellation(paid, successor.id);
+  assert.equal(cleared.cards.find((item) => item.id === successor.id).cancelled, null);
+});
+
+test("Enddatum einer Pause wird in ganze Kalenderwochen gerechnet", () => {
+  assert.equal(inclusiveWeeks({ year: 2026, week: 50 }, fromYMD(2026, 12, 9)), 1);
+  assert.equal(inclusiveWeeks({ year: 2026, week: 50 }, fromYMD(2027, 1, 3)), 4);
+  assert.equal(inclusiveWeeks({ year: 2026, week: 50 }, fromYMD(2026, 12, 1)), null);
+});
+
+test("Beendete Kündigung kommt ins Archiv und lässt sich wieder aufnehmen", () => {
+  let built = person(emptyState());
+  built.state = cancelCard(built.state, built.card.id, { year: 2026, week: 12 }, { year: 2026, week: 12 });
+  built.state = attend(built.state, built.person.id, 10);
+  const closed = closeEndedCard(built.state, built.card.id, { year: 2026, week: 20 });
+  assert.equal(closed.cards[0].closed.reason, "ended");
+  assert.equal(closed.participants[0].archived, true);
+  assert.equal(visibleParticipants(closed, asOf).length, 0);
+  const back = archiveParticipant(closed, built.person.id, false);
+  const visible = visibleParticipants(back, asOf);
+  assert.equal(visible.length, 1);
+  assert.equal(visible[0].card, null);
+});
+
+test("Pause lässt sich entfernen und blockiert keine Teilnahmen davor", () => {
+  let built = person(emptyState());
+  const saved = setPause(built.state, built.card.id, { startYear: 2026, startWeek: 12, weeks: 4, reason: "schwanger" });
+  assert.equal(saved.error, "");
+  const again = setPause(saved.state, built.card.id, { startYear: 2026, startWeek: 13, weeks: 2, reason: "nochmal" });
+  assert.match(again.error, /überschneidet/);
+  const removed = removePause(saved.state, built.card.id, saved.state.cards[0].pauses[0].id);
+  assert.equal(removed.cards[0].pauses.length, 0);
+  assert.equal(weekDistance({ year: 2026, week: 2 }, { year: 2026, week: 21 }), 19);
+});
+
+test("Jahresstatistik", () => {
+  let state = emptyState();
+  const first = person(state, { firstName: "Cora", lastName: "Neu", year: 2026, week: 2 });
+  state = attend(first.state, first.person.id, 10, { year: 2026, week: 2 });
+  state = confirmPayment(state, first.card.id, { year: 2026, week: 11 });
+  const second = person(state, { firstName: "Dora", lastName: "Alt", year: 2025, week: 40 });
+  state = second.state;
+  state = cancelCard(state, second.card.id, { year: 2025, week: 42 }, { year: 2025, week: 42 });
+  state = toggleAusfall(state, { year: 2026, week: 23 }, null);
+  state = toggleAusfall(state, { year: 2026, week: 23 }, "slot-mi");
+  assert.equal(soldCards(state, 2026).length, 2);
+  const average = averageRedemption(state, 2026);
+  assert.equal(average.count, 1);
+  assert.equal(average.average, weekDistance({ year: 2026, week: 2 }, state.cards.find((card) => card.closed == null && card.participantId === first.person.id).startYear === 2026
+    ? { year: state.cards.find((card) => !card.closed && card.participantId === first.person.id).startYear, week: state.cards.find((card) => !card.closed && card.participantId === first.person.id).startWeek }
+    : { year: 2026, week: 2 }));
+  assert.equal(newcomers(state, 2026).map((item) => item.firstName).join(), "Cora");
+  assert.equal(cancellations(state, 2025).length, 1);
+  assert.deepEqual(droppedWeeks(state, 2026).map((item) => item.week), [23]);
+});
+
+test("Excel enthält Laufzeiten, das Jahresblatt und Statistik", () => {
+  let state = emptyState();
+  const built = person(state, { firstName: "Eva", lastName: "Beispiel", rhythm: "do" });
+  state = attend(built.state, built.person.id, 10);
+  state = confirmPayment(state, built.card.id, { year: 2026, week: 19 });
+  const fresh = person(state, { firstName: "Finn", lastName: "Offen", week: 30, rhythm: "beide" });
+  state = fresh.state;
+  const sheets = workbookSheets(state, { year: 2026, week: 40 });
+  assert.deepEqual(sheets.map((sheet) => sheet.name), ["Laufzeiten", "26", "Statistik"]);
+  const laufzeiten = plainRows(sheets[0].rows);
+  assert.equal(laufzeiten[0][0], "Vorname");
+  assert.equal(laufzeiten[0][10], "beide Tage");
+  assert.equal(laufzeiten.find((row) => row[1] === "Offen")[10], "x");
+  const year = plainRows(sheets[1].rows);
+  assert.equal(year[0][8], "neu");
+  assert.equal(year[1][0], "Eva");
+  assert.match(String(year[1][9]), /^=IF/);
+  const stats = plainRows(sheets[2].rows);
+  assert.equal(stats[0][1], 2026);
+  assert.equal(stats[1][0], "Anzahl 10er Karten");
+  assert.match(stats[1][1], /'26'!M5/);
+  const bytes = workbookBytes(state, { year: 2026, week: 40 });
+  assert.equal(String.fromCharCode(bytes[0], bytes[1]), "PK");
+});
