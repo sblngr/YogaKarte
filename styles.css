@@ -94,11 +94,21 @@ h1, h2, p { margin: 0; }
   border: 1.5px solid var(--sand);
   box-shadow: none;
 }
-.outline[aria-pressed="true"] { color: var(--clay); border-color: var(--sand); }
+.outline[aria-pressed="true"] { color: var(--clay); border-color: var(--sand); background: var(--clay-soft); }
 .ausfall-note { margin: 0 0 8px; }
 .present-count { margin: 14px 0 8px; color: var(--muted); font-weight: 600; }
 .segment button[aria-pressed="true"], .chip-on { background: var(--sage); color: white; }
 
+.fold > summary {
+  font-weight: 700;
+  font-size: 1.2rem;
+  cursor: pointer;
+  list-style: none;
+}
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::before { content: "▸  "; color: var(--muted); }
+.fold[open] > summary { margin-bottom: 4px; }
+.fold[open] > summary::before { content: "▾  "; }
 .panel, .person, .stat-card {
   background: var(--card);
   border-radius: 22px;

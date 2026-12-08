@@ -155,10 +155,10 @@ function weekView() {
     ${whole ? `<p class="ausfall-note">Diese Woche fällt aus. Sie zählt bei niemandem zur Laufzeit.</p>` : ""}
     ${slotOff && !whole ? `<p class="ausfall-note">Dieser Termin fällt aus. Die Kalenderwoche zählt weiter.</p>` : ""}
     <div class="row-actions">
-      <button class="outline" data-action="ausfall-week" aria-pressed="${whole}" aria-label="${whole ? "Woche findet statt" : "Ganze Woche fällt aus"}">Woche entfällt</button>
-      ${whole ? "" : `<button class="outline" data-action="ausfall-slot" aria-pressed="${slotOff}" aria-label="${slotOff ? "Termin findet statt" : "Dieser Termin fällt aus"}">Termin entfällt</button>`}
+      <button class="outline" data-action="ausfall-week" aria-pressed="${whole}" aria-label="${whole ? "Woche findet statt" : "Ganze Woche fällt aus"}">${whole ? "Woche findet statt" : "Woche entfällt"}</button>
+      ${whole ? "" : `<button class="outline" data-action="ausfall-slot" aria-pressed="${slotOff}" aria-label="${slotOff ? "Termin findet statt" : "Dieser Termin fällt aus"}">${slotOff ? "Termin findet statt" : "Termin entfällt"}</button>`}
     </div>
-    <p class="present-count">${presentCount} Teilnehmer anwesend</p>
+    <p class="present-count">${rows.length} Teilnehmer · ${presentCount} anwesend</p>
     ${list}`;
 }
 
@@ -264,7 +264,7 @@ function statsView() {
   const drops = droppedWeeks(db, statYear);
   return `${top("Statistik")}
     <label>Kalenderjahr</label>
-    <select data-action="stat-year">${years.map((year) => `<option ${year === statYear ? "selected" : ""}>${year}</option>`).join("") || `<option>${statYear}</option>`}</select>
+    <select data-action="stat-year">${years.map((year) => `<option value="${year}" ${year === statYear ? "selected" : ""}>${year}</option>`).join("") || `<option value="${statYear}">${statYear}</option>`}</select>
     <div class="stat-card"><strong>${soldCards(db, statYear).length}</strong><div class="muted">verkaufte Karten, laufende mitgezählt</div></div>
     <div class="stat-card"><strong>${average ? `${average.average.toLocaleString("de-DE")} Wochen` : "–"}</strong><div class="muted">durchschnittliche Einlösung${average ? `, ${average.count} Karten` : ""}</div></div>
     <div class="stat-card"><strong>${fresh.length} Neuzugänge</strong><ul class="terms">${fresh.map((person) => `<li>${escapeHtml(personName(person))}, Start KW ${person.startWeek}</li>`).join("") || "<li>Keine</li>"}</ul></div>
@@ -334,8 +334,11 @@ function pauseBlock(card) {
     return `<li>${escapeHtml(pause.reason)} · KW ${pause.startWeek}/${pause.startYear} bis KW ${end.week}/${end.year}
       <button class="text-button" data-action="delete-pause" data-card="${card.id}" data-pause="${pause.id}">Entfernen</button></li>`;
   }).join("");
-  return `<form class="panel" data-form="pause" data-card="${card.id}">
-    <h2>Pausen-Feld</h2>
+  const pauseCount = (card.pauses || []).length;
+  const pauseTitle = pauseCount ? `Pausen-Feld · ${pauseCount} ${pauseCount === 1 ? "Pause" : "Pausen"}` : "Pausen-Feld";
+  return `<details class="panel fold" ${pauseCount ? "open" : ""}>
+    <summary>${pauseTitle}</summary>
+    <form data-form="pause" data-card="${card.id}">
     <div class="grid-2">
       <div><label>Beginn-KW</label><input name="startWeek" type="number" min="1" max="53" value="${start.week}" required></div>
       <div><label>Jahr</label><input name="startYear" type="number" value="${start.year}" required></div>
@@ -347,7 +350,8 @@ function pauseBlock(card) {
     <datalist id="reasons"><option value="verletzt"><option value="schwanger"></datalist>
     <button class="secondary" type="submit">Pause eintragen</button>
     <ul class="terms">${rows}</ul>
-  </form>`;
+    </form>
+  </details>`;
 }
 
 function pauseSummary(start, weeks, endDateValue) {
@@ -491,7 +495,7 @@ function escapeHtml(value) {
 
 app.addEventListener("click", (event) => {
   const target = event.target.closest("[data-action]");
-  if (!target || target.matches("input[type=file]")) return;
+  if (!target || target.matches("input[type=file], select")) return;
   const action = target.dataset.action;
   if (action === "week") week = addWeeks(week, Number(target.dataset.delta));
   if (action === "today-week") {
