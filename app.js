@@ -4,6 +4,7 @@ import {
   addParticipant,
   archiveParticipant,
   cancelCard,
+  cancellationOutcome,
   closeEndedCard,
   compareFirstName,
   confirmPayment,
@@ -152,7 +153,7 @@ function weekView() {
     ${same(week, asOf()) ? "" : `<button class="jump-today" data-action="today-week">Aktuelle KW</button>`}
     ${pickerMonth ? weekPicker() : ""}
     <div class="segment">${db.settings.slots.map((item, index) => `<button class="secondary" data-action="slot" data-index="${index}" aria-pressed="${index === slotIndex}">${escapeHtml(item.name)}</button>`).join("")}</div>
-    ${whole ? `<p class="ausfall-note">Diese Woche fällt aus. Sie zählt bei niemandem zur Laufzeit.</p>` : ""}
+    ${whole ? `<p class="ausfall-note">Diese Woche fällt aus und zählt nicht zur Laufzeit.</p>` : ""}
     ${slotOff && !whole ? `<p class="ausfall-note">Dieser Termin fällt aus. Die Kalenderwoche zählt weiter.</p>` : ""}
     <div class="row-actions">
       <button class="outline" data-action="ausfall-week" aria-pressed="${whole}" aria-label="${whole ? "Woche findet statt" : "Ganze Woche fällt aus"}">${whole ? "Woche findet statt" : "Woche entfällt"}</button>
@@ -309,6 +310,7 @@ function progressBlock(person, card, evaluation) {
     <strong>${evaluation.attendanceCount} von 10 · ${runtimeLabel(evaluation.countedWeeks)}</strong>
     <p class="muted">${line ? escapeHtml(line) : "Karte läuft"}</p>
     <p class="muted">Ende voraussichtlich ${formatLong(evaluation.end)}</p>
+    ${cancelDateLine(card)}
     ${evaluation.countedWeeks < 1 ? `<p class="muted">Gezählt wird ab der ersten Woche, die stattfindet. Das ist dann Woche 1 von 26.</p>` : ""}
     <h2 style="margin-top:14px">Termine</h2>
     <ul class="terms">${visitItems(visits, card)}</ul>
@@ -322,6 +324,13 @@ function progressBlock(person, card, evaluation) {
       ${(card.cancelled || card.deferredCancellation) && !card.closed ? `<button class="secondary" data-action="undo-cancel" data-id="${card.id}">Kündigung zurücknehmen</button>` : ""}
     </div>
   </section>`;
+}
+
+function cancelDateLine(card) {
+  const entry = card.cancelled || card.deferredCancellation;
+  if (!entry) return "";
+  const when = entry.date ? `am ${deDate(entry.date)}` : entry.week ? `in KW ${entry.week}/${entry.year}` : "";
+  return when ? `<p class="muted">Kündigung eingegangen ${when}</p>` : "";
 }
 
 function pauseBlock(card) {
@@ -427,7 +436,7 @@ function archiveView() {
   }).join("");
   return `<button class="back" data-action="back">Zurück</button>
     <header class="top"><h1>Archiv</h1></header>
-    <p class="muted" style="margin-bottom:12px">Hier liegen beendete Kündigungen. Ein Tipp zeigt die Karten und Termine. Löschen entfernt die Person vollständig.</p>
+    <p class="muted" style="margin-bottom:12px">Hier liegen archivierte Teilnehmer. Ein Tipp zeigt die Karten und Termine. Löschen entfernt die Person vollständig.</p>
     ${rows || `<div class="panel"><p>Niemand ist archiviert.</p></div>`}`;
 }
 
@@ -481,7 +490,7 @@ function archiveCount() {
 }
 
 function dialogHtml() {
-  return `<div class="modal"><form class="sheet" data-form="dialog">
+  return `<div class="modal"><form class="sheet" data-form="dialog"${dialog.card ? ` data-card="${dialog.card}"` : ""}>
     <h2>${escapeHtml(dialog.title)}</h2>
     <p class="muted">${escapeHtml(dialog.body)}</p>
     ${dialog.fields || ""}
@@ -548,12 +557,19 @@ app.addEventListener("click", (event) => {
 });
 
 app.addEventListener("input", (event) => {
+  const cancelForm = event.target.closest('[data-form="dialog"][data-card]');
+  if (cancelForm) {
+    syncCancelPreview(cancelForm);
+    return;
+  }
   const form = event.target.closest('[data-form="pause"]');
   if (!form || !event.target.name) return;
   syncPauseFields(form, event.target.name);
 });
 
 app.addEventListener("change", (event) => {
+  const cancelForm = event.target.closest('[data-form="dialog"][data-card]');
+  if (cancelForm) syncCancelPreview(cancelForm);
   if (event.target.dataset.action === "stat-year") {
     statYear = Number(event.target.value);
     render();
@@ -677,19 +693,40 @@ function askDelete(personId) {
   render();
 }
 
+const cancelTexts = {
+  now: "Die Kündigung kam vor der Verlängerung. Diese Karte wird nicht verlängert und nicht mehr abgerechnet.",
+  next: "Die Verlängerung stand bei Eingang schon fest. Die aktuelle Karte wird noch abgerechnet, die Kündigung gilt für die folgende Karte.",
+  goodwill: "Ausnahme: Die Karte wird trotzdem nicht verlängert und nicht mehr abgerechnet.",
+};
+
+function cancelPreview(cardId, dateValue, goodwill) {
+  if (!dateValue) return "Bitte das Eingangsdatum wählen.";
+  const [year, month, day] = dateValue.split("-").map(Number);
+  return cancelTexts[cancellationOutcome(db, cardId, fromYMD(year, month, day), dateValue, goodwill)] || "";
+}
+
+function syncCancelPreview(form) {
+  const preview = form.querySelector("[data-cancel-preview]");
+  if (preview) preview.textContent = cancelPreview(form.dataset.card, form.cancelDate.value, form.goodwill.checked);
+}
+
 function askCancel(cardId) {
-  const card = db.cards.find((item) => item.id === cardId);
-  const evaluation = evaluateCard(db, card, asOf());
-  const later = evaluation.renewalMarker;
+  const today = ymd(new Date());
   dialog = {
     title: "Kündigen",
-    body: later
-      ? "Die aktuelle Karte wird noch abgerechnet. Die Kündigung gilt für die folgende Karte."
-      : "Diese Karte wird nicht verlängert und nicht mehr abgerechnet.",
+    body: "Maßgeblich ist der Tag, an dem die Kündigung eingegangen ist.",
+    card: cardId,
+    fields: `<label>Kündigung eingegangen am</label>
+      <input name="cancelDate" type="date" value="${today}" max="${today}" required>
+      <label class="check-line"><input name="goodwill" type="checkbox"> Ausnahme: trotzdem nicht verlängern</label>
+      <p class="muted" data-cancel-preview>${escapeHtml(cancelPreview(cardId, today, false))}</p>`,
     confirm: "Kündigung speichern",
-    onSubmit: () => {
+    onSubmit: (data) => {
+      const date = String(data.get("cancelDate") || "");
+      if (!date) return;
+      const [year, month, day] = date.split("-").map(Number);
       dialog = null;
-      commit(cancelCard(db, cardId, asOf(), asOf()));
+      commit(cancelCard(db, cardId, fromYMD(year, month, day), asOf(), { date, goodwill: data.get("goodwill") === "on" }));
     },
   };
   render();

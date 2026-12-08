@@ -210,6 +210,9 @@ export function normalizeCard(state, card) {
 }
 
 export function normalizeAll(state) {
+  for (const person of state.participants) {
+    if (person.archived) closeForArchive(state, person.id);
+  }
   for (const card of state.cards) {
     if (!card.closed) normalizeCard(state, card);
   }
@@ -245,7 +248,7 @@ export function statusLine(person, card, evaluation) {
   const parts = [];
   if (evaluation.renewalMarker) parts.push("Verlängerung festgelegt");
   if (card.deferredCancellation) parts.push("Kündigung für die nächste Karte");
-  if (card.cancelled) parts.push("gekündigt");
+  if (card.cancelled) parts.push(card.cancelled.goodwill ? "gekündigt, Kulanz" : "gekündigt");
   return parts.join(" · ");
 }
 
@@ -428,14 +431,35 @@ export function removePause(state, cardId, pauseId) {
   return next;
 }
 
-export function cancelCard(state, cardId, week, asOf) {
+export function markerAt(state, card, week, date) {
+  const start = cardStart(card);
+  const until = compare(week, start) < 0 ? start : week;
+  const excluded = excludedKeys(card, state);
+  const weeks = countedWeeks(start, until, excluded);
+  const recorded = Number.isInteger(card.recordedVisits) ? card.recordedVisits : 0;
+  const visits = sortedAttendances(state, card.id).filter((item) => !item.pendingNext
+    && (date ? item.date <= date : compare({ year: item.year, week: item.week }, until) <= 0)).length;
+  return visits + recorded >= 8 || weeks >= 18;
+}
+
+export function cancellationOutcome(state, cardId, week, date, goodwill = false) {
+  const card = state.cards.find((item) => item.id === cardId);
+  if (!card) return null;
+  if (!markerAt(state, card, week, date)) return "now";
+  return goodwill ? "goodwill" : "next";
+}
+
+export function cancelCard(state, cardId, week, asOf, options = {}) {
   const next = clone(state);
   const card = next.cards.find((item) => item.id === cardId);
   if (!card || card.closed) return next;
-  const evaluation = evaluateCard(next, card, asOf);
   if (card.cancelled || card.deferredCancellation) return next;
-  if (evaluation.renewalMarker) card.deferredCancellation = { year: week.year, week: week.week };
-  else card.cancelled = { year: week.year, week: week.week };
+  const outcome = cancellationOutcome(next, cardId, week, options.date, options.goodwill);
+  const entry = { year: week.year, week: week.week };
+  if (options.date) entry.date = options.date;
+  if (outcome === "goodwill") entry.goodwill = true;
+  if (outcome === "next") card.deferredCancellation = entry;
+  else card.cancelled = entry;
   normalizeCard(next, card);
   return next;
 }
@@ -534,10 +558,28 @@ export function startFreshCard(state, participantId, week) {
   return next;
 }
 
+function closeForArchive(state, participantId) {
+  for (const card of state.cards) {
+    if (card.participantId !== participantId || card.closed) continue;
+    card.closed = { reason: card.cancelled ? "ended" : "expired", successorId: null, byArchive: true };
+  }
+}
+
 export function archiveParticipant(state, participantId, archived) {
   const next = clone(state);
   const person = next.participants.find((item) => item.id === participantId);
-  if (person) person.archived = archived;
+  if (!person) return next;
+  person.archived = archived;
+  if (archived) {
+    closeForArchive(next, participantId);
+  } else {
+    for (const card of next.cards) {
+      if (card.participantId === participantId && card.closed?.byArchive) {
+        card.closed = null;
+        normalizeCard(next, card);
+      }
+    }
+  }
   return next;
 }
 
@@ -566,7 +608,7 @@ export function closeEndedCard(state, cardId, asOf) {
 export function noteForCard(card) {
   if (card.note) return card.note;
   const parts = [];
-  if (card.cancelled) parts.push("gekündigt");
+  if (card.cancelled) parts.push(card.cancelled.goodwill ? "gekündigt, Kulanz" : "gekündigt");
   if (card.deferredCancellation && !card.closed) parts.push("Kündigung für die nächste Karte");
   for (const pause of card.pauses || []) {
     const end = addWeeks({ year: pause.startYear, week: pause.startWeek }, pause.weeks - 1);

@@ -213,6 +213,41 @@ test("Kündigung nach dem Marker liegt auf der Folgekarte", () => {
   assert.equal(cleared.cards.find((item) => item.id === successor.id).cancelled, null);
 });
 
+test("Maßgeblich ist das Eingangsdatum der Kündigung", () => {
+  let built = person(emptyState());
+  built.state = attend(built.state, built.person.id, 8);
+  const late = cancelCard(built.state, built.card.id, { year: 2026, week: 16 }, { year: 2026, week: 17 }, { date: "2026-04-15" });
+  const card = late.cards.find((item) => item.id === built.card.id);
+  assert.deepEqual(card.cancelled, { year: 2026, week: 16, date: "2026-04-15" });
+  assert.equal(card.deferredCancellation, null);
+  const after = cancelCard(built.state, built.card.id, { year: 2026, week: 17 }, { year: 2026, week: 17 }, { date: "2026-04-23" });
+  assert.equal(after.cards.find((item) => item.id === built.card.id).deferredCancellation.date, "2026-04-23");
+});
+
+test("Kulanz: nach der Verlängerung trotzdem nicht verlängern", () => {
+  let built = person(emptyState());
+  built.state = attend(built.state, built.person.id, 8);
+  built.state = cancelCard(built.state, built.card.id, { year: 2026, week: 17 }, { year: 2026, week: 17 }, { date: "2026-04-23", goodwill: true });
+  const card = built.state.cards.find((item) => item.id === built.card.id);
+  assert.equal(card.cancelled.goodwill, true);
+  assert.equal(card.deferredCancellation, null);
+  built.state = attend(built.state, built.person.id, 10);
+  const view = evaluateCard(built.state, card, { year: 2026, week: 20 });
+  assert.equal(view.phase, "endedNoCharge");
+  assert.equal(view.hint, null);
+});
+
+test("Ungekündigt archiviert: letzte Karte ist abgelaufen, Wieder aufnehmen öffnet sie", () => {
+  let built = person(emptyState());
+  built.state = attend(built.state, built.person.id, 3);
+  const archived = archiveParticipant(built.state, built.person.id, true);
+  const card = archived.cards.find((item) => item.id === built.card.id);
+  assert.equal(card.closed.reason, "expired");
+  const back = archiveParticipant(archived, built.person.id, false);
+  assert.equal(back.cards.find((item) => item.id === built.card.id).closed, null);
+  assert.equal(visibleParticipants(back, asOf)[0].evaluation.attendanceCount, 3);
+});
+
 test("Enddatum einer Pause wird in ganze Kalenderwochen gerechnet", () => {
   assert.equal(inclusiveWeeks({ year: 2026, week: 50 }, fromYMD(2026, 12, 9)), 1);
   assert.equal(inclusiveWeeks({ year: 2026, week: 50 }, fromYMD(2027, 1, 3)), 4);
