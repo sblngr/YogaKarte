@@ -1,9 +1,9 @@
-const CACHE = "yogakarte-v11";
+const CACHE = "yogakarte-v12";
 const FILES = [
   "./",
   "./index.html",
   "./styles.css?v=8",
-  "./app.js",
+  "./app.js?v=3",
   "./manifest.webmanifest",
   "./icon-180.png?v=2",
   "./icon-512.png?v=2",
@@ -30,11 +30,15 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
   event.respondWith(
-    fetch(event.request)
+    fetch(url.href, { cache: "no-store", credentials: "same-origin" })
       .then((response) => {
-        const copy = response.clone();
-        caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+        if (response && response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+        }
         return response;
       })
       .catch(() => caches.match(event.request)),

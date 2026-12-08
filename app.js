@@ -724,7 +724,9 @@ async function shareExcel() {
   URL.revokeObjectURL(link.href);
 }
 
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js");
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js").then((registration) => registration.update());
+}
 
 loadState().then((stored) => {
   db = stored ? normalizeAll(stored) : emptyState();
