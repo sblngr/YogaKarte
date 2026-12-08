@@ -179,6 +179,23 @@ input, select {
 .terms li { padding: 8px 0; border-bottom: 1px solid var(--line); }
 
 .back { background: transparent; border: 0; padding: 0; min-height: 44px; color: var(--forest); }
+.history-links { list-style: none; margin: 4px 0 0; padding: 0; }
+.card-link {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 10px 0;
+  min-height: 44px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--forest);
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 600;
+}
 
 .picker { background: var(--card); border-radius: 22px; box-shadow: var(--shadow); padding: 8px 12px 14px; margin-bottom: 12px; }
 .picker-head { display: flex; align-items: center; justify-content: space-between; }

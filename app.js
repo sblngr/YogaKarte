@@ -405,13 +405,13 @@ function archiveView() {
 
 function historyBlock(cards) {
   if (!cards.length) return "";
-  return `<section class="panel"><h2>Abgeschlossene Karten</h2>${cards.map((card) => {
+  return `<section class="panel"><h2>Abgeschlossene Karten</h2><ul class="history-links">${cards.map((card) => {
     const open = expandedCardId === card.id;
     const visits = db.attendances.filter((item) => item.cardId === card.id && !item.pendingNext);
     const endLabel = { renewed: "verlängert", expired: "abgelaufen", ended: "beendet ohne Abbuchung" }[card.closed.reason] || "abgeschlossen";
-    return `<button class="text-button" data-action="expand" data-id="${card.id}">Start KW ${card.startWeek}/${card.startYear} · ${endLabel}</button>
-      ${open ? `<h2 style="margin-top:14px">Termine</h2><ul class="terms">${visitItems(visits, card)}</ul>${card.note ? `<p class="muted">${escapeHtml(card.note)}</p>` : ""}` : ""}`;
-  }).join("")}</section>`;
+    return `<li><button class="card-link" data-action="expand" data-id="${card.id}" aria-expanded="${open}">Start KW ${card.startWeek}/${card.startYear} · ${endLabel}</button>
+      ${open ? `<h2 style="margin-top:14px">Termine</h2><ul class="terms">${visitItems(visits, card)}</ul>${card.note ? `<p class="muted">${escapeHtml(card.note)}</p>` : ""}` : ""}</li>`;
+  }).join("")}</ul></section>`;
 }
 
 function settingsView() {
