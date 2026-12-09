@@ -25,6 +25,7 @@ import {
   PAYMENTS,
   TABLE_UNTIL,
   tablePlan,
+  renewMonthly,
   toggleAttendance,
   toggleAusfall,
   paymentUndoTarget,
@@ -70,9 +71,16 @@ function asOf() {
 }
 
 function commit(next) {
-  db = normalizeAll(next);
+  db = renewMonthly(normalizeAll(next), asOf());
   saveState(db);
   render();
+}
+
+function prepare(stored) {
+  const ready = normalizeAll(stored);
+  const renewed = renewMonthly(ready, asOf());
+  if (renewed !== ready) saveState(renewed);
+  return renewed;
 }
 
 function personName(person) {
@@ -352,7 +360,7 @@ function progressBlock(person, card, evaluation) {
     ${evaluation.countedWeeks < 1 ? `<p class="muted">Gezählt wird ab der ersten Woche, die stattfindet. Das ist dann Woche 1 von 26.</p>` : ""}
     <div class="row-actions">
       ${evaluation.hint ? `<button class="primary" data-action="pay" data-id="${card.id}">${person.payment === "bar" ? "Zahlung erhalten" : "Abgebucht"}</button>` : ""}
-      ${canUndo ? `<button class="secondary" data-action="undo-pay" data-id="${canUndo.id}">Bestätigung zurücknehmen</button>` : ""}
+      ${canUndo && person.payment !== "monat" ? `<button class="secondary" data-action="undo-pay" data-id="${canUndo.id}">Bestätigung zurücknehmen</button>` : ""}
       ${evaluation.phase === "endedNoCharge" ? `<button class="secondary" data-action="close-ended" data-id="${card.id}">Beenden und archivieren</button>` : ""}
       ${!card.cancelled && !card.deferredCancellation && evaluation.phase !== "endedNoCharge" ? `<button class="danger" data-action="cancel" data-id="${card.id}">Kündigen</button>` : ""}
       ${(card.cancelled || card.deferredCancellation) && !card.closed ? `<button class="secondary" data-action="undo-cancel" data-id="${card.id}">Kündigung zurücknehmen</button>` : ""}
@@ -582,7 +590,7 @@ async function tryUnlock(code) {
   try {
     const state = await unlock(code);
     localStorage.removeItem(FAILS_KEY);
-    db = normalizeAll(state);
+    db = prepare(state);
     locked = false;
     busy = false;
     render();
@@ -1057,6 +1065,6 @@ document.addEventListener("visibilitychange", () => {
 
 loadRecord().then((stored) => {
   if (isSealed(stored)) locked = true;
-  else db = stored ? normalizeAll(stored) : emptyState();
+  else db = stored ? prepare(stored) : emptyState();
   render();
 });

@@ -534,6 +534,22 @@ export function confirmPayment(state, cardId, asOf) {
   return next;
 }
 
+export function renewMonthly(state, asOf) {
+  let next = state;
+  for (let guard = 0; guard < 100; guard += 1) {
+    const due = next.cards.find((card) => {
+      if (card.closed) return false;
+      const person = next.participants.find((item) => item.id === card.participantId);
+      if (person?.payment !== "monat" || person.archived) return false;
+      const phase = evaluateCard(next, card, asOf).phase;
+      return phase === "chargeFull" || phase === "chargeExpired";
+    });
+    if (!due) return next;
+    next = confirmPayment(next, due.id, asOf);
+  }
+  return next;
+}
+
 function weekFromIsoDate(iso) {
   const [year, month, day] = iso.split("-").map(Number);
   return fromYMD(year, month, day);

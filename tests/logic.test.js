@@ -19,6 +19,7 @@ import {
   setPause,
   toggleAttendance,
   updateParticipant,
+  renewMonthly,
   toggleAusfall,
   paymentUndoTarget,
   undoCancellation,
@@ -227,6 +228,24 @@ test("Monatsvertrag bekommt keine Zahlungshinweise", () => {
   assert.equal(evaluateCard(expired, expired.cards[0], { year: 2027, week: 10 }).hint, null);
   const changed = updateParticipant(state, "p1", { firstName: "Tara", lastName: "Tabelle", payment: "monat", rhythm: "mi" });
   assert.equal(changed.participants[0].payment, "monat");
+});
+
+test("Monatsvertrag: volle oder abgelaufene Karte geht ohne Bestätigung in die nächste über", () => {
+  let built = person(emptyState(), { payment: "monat" });
+  built.state = attend(built.state, built.person.id, 10);
+  const renewed = renewMonthly(built.state, asOf);
+  const cards = renewed.cards.filter((card) => card.participantId === built.person.id);
+  assert.equal(cards.length, 2);
+  assert.equal(cards[0].closed.reason, "renewed");
+  assert.deepEqual([cards[1].startYear, cards[1].startWeek], [2026, 19]);
+  assert.equal(renewMonthly(renewed, asOf), renewed);
+  const expired = tableCard(2, "monat");
+  const rolled = renewMonthly(expired, { year: 2027, week: 10 });
+  assert.equal(rolled.cards[0].closed.reason, "expired");
+  assert.equal(rolled.cards.filter((card) => !card.closed).length, 1);
+  const normal = person(emptyState(), { payment: "bar" });
+  normal.state = attend(normal.state, normal.person.id, 10);
+  assert.equal(renewMonthly(normal.state, asOf), normal.state);
 });
 
 test("Kündigung vor dem Marker verhindert die Folgekarte", () => {
