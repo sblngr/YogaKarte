@@ -163,6 +163,15 @@ function paymentOptions(selected) {
   return PAYMENTS.map((item) => `<option value="${item.id}" ${item.id === selected ? "selected" : ""}>${item.label}</option>`).join("");
 }
 
+function rhythmOptions(selected) {
+  return RHYTHM.map((item) => `<option value="${item.id}" ${item.id === selected ? "selected" : ""}>${item.form}</option>`).join("");
+}
+
+function slotDayLabel(slot) {
+  const date = weekDate(week.year, week.week, slot.weekday);
+  return `${weekdays[slot.weekday - 1].slice(0, 2)} | ${date.getUTCDate()}.${date.getUTCMonth() + 1}.`;
+}
+
 function weekdayOptions(selected) {
   return weekdays.map((name, index) => `<option value="${index + 1}" ${index + 1 === selected ? "selected" : ""}>${name}</option>`).join("");
 }
@@ -184,7 +193,7 @@ function weekView() {
     </div>
     ${same(week, asOf()) ? "" : `<button class="jump-today" data-action="today-week">Aktuelle KW</button>`}
     ${pickerMonth ? weekPicker() : ""}
-    <div class="segment">${db.settings.slots.map((item, index) => `<button data-action="slot" data-index="${index}" aria-pressed="${index === slotIndex}">${escapeHtml(item.name)}</button>`).join("")}</div>
+    <div class="segment">${db.settings.slots.map((item, index) => `<button data-action="slot" data-index="${index}" aria-pressed="${index === slotIndex}">${escapeHtml(slotDayLabel(item))}</button>`).join("")}</div>
     <div class="ausfall-row">
       <button class="outline" data-action="ausfall-week" aria-pressed="${whole}" aria-label="${whole ? "Woche findet statt" : "Ganze Woche fällt aus"}">${whole ? "Woche findet statt" : "Woche entfällt"}</button>
       ${whole ? "" : `<button class="outline" data-action="ausfall-slot" aria-pressed="${slotOff}" aria-label="${slotOff ? "Termin findet statt" : "Dieser Termin fällt aus"}">${slotOff ? "Termin findet statt" : "Termin entfällt"}</button>`}
@@ -328,7 +337,7 @@ function detailView() {
       <label>Zahlungsart</label>
       <select name="payment">${paymentOptions(person.payment)}</select>
       <label>Kommt in der Regel</label>
-      <select name="rhythm">${RHYTHM.map((item) => `<option value="${item.id}" ${person.rhythm === item.id ? "selected" : ""}>${item.label}</option>`).join("")}</select>
+      <select name="rhythm">${rhythmOptions(person.rhythm)}</select>
       ${card && !card.closed ? `<div class="grid-2"><div><label>Start-KW</label><input name="startWeek" type="number" min="1" max="53" value="${card.startWeek}"></div><div><label>Startjahr</label><input name="startYear" type="number" value="${card.startYear}"></div></div>` : `<p class="muted">Start KW ${person.startWeek}/${person.startYear}</p>`}
       <div class="form-actions"><button class="primary" type="submit">Speichern</button></div>
     </form>
@@ -899,7 +908,7 @@ function openNewParticipant() {
     fields: `<label>Vorname</label><input name="firstName" required>
       <label>Nachname</label><input name="lastName" required>
       <label>Zahlungsart</label><select name="payment">${paymentOptions("lastschrift")}</select>
-      <label>Kommt in der Regel</label><select name="rhythm">${RHYTHM.map((item) => `<option value="${item.id}">${item.label}</option>`).join("")}</select>
+      <label>Kommt in der Regel</label><select name="rhythm">${rhythmOptions("mi")}</select>
       <div class="grid-2"><div><label>Start-KW</label><input name="startWeek" type="number" min="1" max="${weeksInYear(now.year)}" value="${now.week}"></div><div><label>Jahr</label><input name="startYear" type="number" value="${now.year}"></div></div>`,
     onSubmit: (data) => {
       dialog = null;

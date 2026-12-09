@@ -13,10 +13,10 @@ import {
 } from "./isoWeek.js";
 
 export const RHYTHM = [
-  { id: "mi", label: "Mi" },
-  { id: "do", label: "Do" },
-  { id: "beide", label: "beide Tage" },
-  { id: "garnicht", label: "gar nicht" },
+  { id: "mi", label: "Mi", form: "mittwochs" },
+  { id: "do", label: "Do", form: "donnerstags" },
+  { id: "beide", label: "beide Tage", form: "wechselnd" },
+  { id: "garnicht", label: "gar nicht", form: "gar nicht" },
 ];
 
 export const PAYMENTS = [
