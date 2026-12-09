@@ -19,6 +19,30 @@ export const RHYTHM = [
   { id: "garnicht", label: "gar nicht" },
 ];
 
+export const PAYMENTS = [
+  { id: "lastschrift", label: "Lastschrift" },
+  { id: "bar", label: "Bar" },
+  { id: "monat", label: "Monatsvertrag" },
+];
+
+export const TABLE_UNTIL = { year: 2026, week: 49 };
+
+function paymentOf(value) {
+  return PAYMENTS.some((item) => item.id === value) ? value : "lastschrift";
+}
+
+export function tablePlan(card, items) {
+  const table = Number.isInteger(card.recordedVisits);
+  const recorded = table ? card.recordedVisits : 0;
+  const covered = table ? items.filter((item) => compare({ year: item.year, week: item.week }, TABLE_UNTIL) <= 0).length : 0;
+  const base = Math.max(recorded, covered);
+  const offset = base - covered;
+  let tenth = null;
+  if (covered >= 10) tenth = items[9];
+  else if (base < 10) tenth = items[9 - offset] || null;
+  return { count: items.length + offset, recorded, covered, tableFull: base >= 10 && covered < 10, tenth };
+}
+
 export function emptyState() {
   return {
     version: 1,
@@ -132,15 +156,14 @@ export function evaluateCard(state, card, asOf) {
   const all = sortedAttendances(state, card.id);
   const kept = all.filter((item) => !item.pendingNext);
   const pending = all.filter((item) => item.pendingNext);
-  const recorded = Number.isInteger(card.recordedVisits) ? card.recordedVisits : 0;
-  const attendanceCount = kept.length + recorded;
-  const tenthIndex = 9 - recorded;
-  const tenth = tenthIndex >= 0 ? kept[tenthIndex] || null : null;
+  const plan = tablePlan(card, kept);
+  const attendanceCount = plan.count;
+  const tenth = plan.tenth;
   let tenthInside = false;
   if (tenth) {
     const atTenth = countedWeeks(start, { year: tenth.year, week: tenth.week }, excluded);
     tenthInside = atTenth <= 26;
-  } else if (recorded >= 10) {
+  } else if (plan.tableFull) {
     tenthInside = weeks <= 26;
   }
   const marker = !card.cancelled && (attendanceCount >= 8 || weeks >= 18);
@@ -157,7 +180,7 @@ export function evaluateCard(state, card, asOf) {
 
   const participant = state.participants.find((item) => item.id === card.participantId);
   let hint = null;
-  if (!pause && !card.cancelled) {
+  if (!pause && !card.cancelled && participant?.payment !== "monat") {
     if (phase === "chargeExpired") hint = "abgelaufen";
     else if (phase === "chargeFull" && participant?.payment === "bar") hint = "geld";
     else if (phase === "chargeFull") hint = "abbuchen";
@@ -188,15 +211,15 @@ export function normalizeCard(state, card) {
   const start = cardStart(card);
   const excluded = excludedKeys(card, state);
   const items = sortedAttendances(state, card.id);
-  const recorded = Number.isInteger(card.recordedVisits) ? card.recordedVisits : 0;
-  if (!card.cancelled && recorded >= 10) {
+  const plan = tablePlan(card, items);
+  if (!card.cancelled && plan.tableFull) {
     for (const item of items) {
       const week = { year: item.year, week: item.week };
-      item.pendingNext = !duringPause(card, week);
+      item.pendingNext = !duringPause(card, week) && compare(week, TABLE_UNTIL) > 0;
     }
     return;
   }
-  const tenth = items[9 - recorded];
+  const tenth = plan.tenth;
   const end = projectEnd(start, excluded);
   let closingDate = ymd(weekDate(end.year, end.week, 7));
   if (tenth && !card.cancelled) {
@@ -342,7 +365,7 @@ export function addParticipant(state, input) {
     id: newId(),
     firstName: input.firstName.trim(),
     lastName: input.lastName.trim(),
-    payment: input.payment === "bar" ? "bar" : "lastschrift",
+    payment: paymentOf(input.payment),
     rhythm: input.rhythm || "mi",
     startYear: input.startYear,
     startWeek: input.startWeek,
@@ -368,7 +391,7 @@ export function updateParticipant(state, personId, input) {
   if (!person) return next;
   person.firstName = input.firstName.trim();
   person.lastName = input.lastName.trim();
-  person.payment = input.payment === "bar" ? "bar" : "lastschrift";
+  person.payment = paymentOf(input.payment);
   person.rhythm = input.rhythm;
   return next;
 }
@@ -436,10 +459,9 @@ export function markerAt(state, card, week, date) {
   const until = compare(week, start) < 0 ? start : week;
   const excluded = excludedKeys(card, state);
   const weeks = countedWeeks(start, until, excluded);
-  const recorded = Number.isInteger(card.recordedVisits) ? card.recordedVisits : 0;
   const visits = sortedAttendances(state, card.id).filter((item) => !item.pendingNext
-    && (date ? item.date <= date : compare({ year: item.year, week: item.week }, until) <= 0)).length;
-  return visits + recorded >= 8 || weeks >= 18;
+    && (date ? item.date <= date : compare({ year: item.year, week: item.week }, until) <= 0));
+  return tablePlan(card, visits).count >= 8 || weeks >= 18;
 }
 
 export function cancellationOutcome(state, cardId, week, date, goodwill = false) {

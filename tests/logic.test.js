@@ -18,6 +18,7 @@ import {
   removePause,
   setPause,
   toggleAttendance,
+  updateParticipant,
   toggleAusfall,
   paymentUndoTarget,
   undoCancellation,
@@ -186,6 +187,46 @@ test("eine aus der Tabelle übernommene Folgekarte ist keine Zahlungsbestätigun
   const kept = undoPayment(state, "old");
   assert.equal(kept.cards.length, 2);
   assert.equal(kept.cards.find((card) => card.id === "old").closed.successorId, "open");
+});
+
+function tableCard(recordedVisits, payment = "lastschrift") {
+  const state = emptyState();
+  state.participants.push({ id: "p1", firstName: "Tara", lastName: "Tabelle", payment, rhythm: "mi", startYear: 2026, startWeek: 30, archived: false });
+  state.cards.push({ id: "t1", participantId: "p1", startYear: 2026, startWeek: 30, pauses: [], cancelled: null, deferredCancellation: null, closed: null, imported: true, recordedVisits });
+  return state;
+}
+
+test("Nachgetragene Termine bis KW 49/2026 ändern die Anzahl aus der Tabelle nicht", () => {
+  const now = { year: 2026, week: 51 };
+  let state = tableCard(5);
+  for (const week of [31, 33, 35]) state = toggleAttendance(state, "p1", "slot-mi", { year: 2026, week }, now);
+  assert.equal(evaluateCard(state, state.cards[0], now).attendanceCount, 5);
+  state = toggleAttendance(state, "p1", "slot-mi", { year: 2026, week: 50 }, now);
+  assert.equal(evaluateCard(state, state.cards[0], now).attendanceCount, 6);
+  for (const week of [37, 39, 41]) state = toggleAttendance(state, "p1", "slot-mi", { year: 2026, week }, now);
+  assert.equal(evaluateCard(state, state.cards[0], now).attendanceCount, 7);
+});
+
+test("Volle Tabellenkarte: nachgetragene Termine bleiben auf der Karte, neue gehen auf die nächste", () => {
+  const now = { year: 2026, week: 51 };
+  let state = tableCard(10);
+  state = toggleAttendance(state, "p1", "slot-mi", { year: 2026, week: 40 }, now);
+  state = toggleAttendance(state, "p1", "slot-mi", { year: 2026, week: 50 }, now);
+  const byWeek = Object.fromEntries(state.attendances.map((item) => [item.week, item.pendingNext]));
+  assert.deepEqual(byWeek, { 40: false, 50: true });
+  const evaluation = evaluateCard(state, state.cards[0], now);
+  assert.equal(evaluation.attendanceCount, 10);
+  assert.equal(evaluation.phase, "chargeFull");
+});
+
+test("Monatsvertrag bekommt keine Zahlungshinweise", () => {
+  const now = { year: 2026, week: 51 };
+  const state = tableCard(10, "monat");
+  assert.equal(evaluateCard(state, state.cards[0], now).hint, null);
+  const expired = tableCard(2, "monat");
+  assert.equal(evaluateCard(expired, expired.cards[0], { year: 2027, week: 10 }).hint, null);
+  const changed = updateParticipant(state, "p1", { firstName: "Tara", lastName: "Tabelle", payment: "monat", rhythm: "mi" });
+  assert.equal(changed.participants[0].payment, "monat");
 });
 
 test("Kündigung vor dem Marker verhindert die Folgekarte", () => {

@@ -22,6 +22,9 @@ import {
   statusLine,
   successorOf,
   anzahlKw,
+  PAYMENTS,
+  TABLE_UNTIL,
+  tablePlan,
   toggleAttendance,
   toggleAusfall,
   paymentUndoTarget,
@@ -92,8 +95,10 @@ function runtimeLabel(counted) {
 
 function visitItems(visits, card) {
   const dated = visits.map((item) => `<li>${deDate(item.date)} · KW ${item.week}/${item.year} · ${escapeHtml(slotName(item.slotId))}</li>`).join("");
+  const plan = card ? tablePlan(card, visits) : null;
+  const backfilled = plan?.covered ? `, davon ${Math.min(plan.covered, plan.recorded)} mit Datum nachgetragen` : "";
   const recorded = Number.isInteger(card?.recordedVisits)
-    ? `<li>${card.recordedVisits} besuchte Stunden aus der Tabelle</li>`
+    ? `<li>${card.recordedVisits} besuchte Stunden aus der Tabelle bis KW ${TABLE_UNTIL.week}/${TABLE_UNTIL.year}${backfilled}</li>`
     : "";
   return recorded + dated || "<li>Noch keine Termine</li>";
 }
@@ -144,6 +149,10 @@ function setupView() {
     </div>`).join("")}
     <div class="form-actions"><button class="primary" type="submit">Weiter</button></div>
   </form>`;
+}
+
+function paymentOptions(selected) {
+  return PAYMENTS.map((item) => `<option value="${item.id}" ${item.id === selected ? "selected" : ""}>${item.label}</option>`).join("");
 }
 
 function weekdayOptions(selected) {
@@ -309,7 +318,7 @@ function detailView() {
         <div><label>Nachname</label><input name="lastName" value="${escapeHtml(person.lastName)}" required></div>
       </div>
       <label>Zahlungsart</label>
-      <select name="payment"><option value="lastschrift" ${person.payment === "lastschrift" ? "selected" : ""}>Lastschrift</option><option value="bar" ${person.payment === "bar" ? "selected" : ""}>Bar</option></select>
+      <select name="payment">${paymentOptions(person.payment)}</select>
       <label>Kommt in der Regel</label>
       <select name="rhythm">${RHYTHM.map((item) => `<option value="${item.id}" ${person.rhythm === item.id ? "selected" : ""}>${item.label}</option>`).join("")}</select>
       ${card && !card.closed ? `<div class="grid-2"><div><label>Start-KW</label><input name="startWeek" type="number" min="1" max="53" value="${card.startWeek}"></div><div><label>Startjahr</label><input name="startYear" type="number" value="${card.startYear}"></div></div>` : `<p class="muted">Start KW ${person.startWeek}/${person.startYear}</p>`}
@@ -881,7 +890,7 @@ function openNewParticipant() {
     confirm: "Anlegen",
     fields: `<label>Vorname</label><input name="firstName" required>
       <label>Nachname</label><input name="lastName" required>
-      <label>Zahlungsart</label><select name="payment"><option value="lastschrift">Lastschrift</option><option value="bar">Bar</option></select>
+      <label>Zahlungsart</label><select name="payment">${paymentOptions("lastschrift")}</select>
       <label>Kommt in der Regel</label><select name="rhythm">${RHYTHM.map((item) => `<option value="${item.id}">${item.label}</option>`).join("")}</select>
       <div class="grid-2"><div><label>Start-KW</label><input name="startWeek" type="number" min="1" max="${weeksInYear(now.year)}" value="${now.week}"></div><div><label>Jahr</label><input name="startYear" type="number" value="${now.year}"></div></div>`,
     onSubmit: (data) => {

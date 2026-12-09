@@ -136,7 +136,7 @@ export function yearSheet(state, year, asOf) {
     row[2] = { value: card.startWeek };
     row[3] = { value: extensionWeeks({ year: card.startYear, week: card.startWeek }, projectEnd({ year: card.startYear, week: card.startWeek }, excludedKeys(card, state)), excludedKeys(card, state)) };
     row[4] = endCell(card, evaluation, rowNumber, "$M$2", weeks);
-    row[6] = { value: state.attendances.filter((item) => item.cardId === card.id && !item.pendingNext).length };
+    row[6] = { value: evaluation.attendanceCount };
     row[7] = { value: noteForCard(card) };
     if (successor && simpleAnzahlFormula(card, successor, weeks)) {
       row[8] = { value: successor.startWeek };
