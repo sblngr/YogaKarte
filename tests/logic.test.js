@@ -20,6 +20,8 @@ import {
   toggleAttendance,
   updateParticipant,
   renewMonthly,
+  sessionClosed,
+  toggleSessionClosed,
   toggleAusfall,
   paymentUndoTarget,
   undoCancellation,
@@ -188,6 +190,18 @@ test("eine aus der Tabelle übernommene Folgekarte ist keine Zahlungsbestätigun
   const kept = undoPayment(state, "old");
   assert.equal(kept.cards.length, 2);
   assert.equal(kept.cards.find((card) => card.id === "old").closed.successorId, "open");
+});
+
+test("Trainingstag abschließen und zum Bearbeiten wieder öffnen", () => {
+  const state = emptyState();
+  const week = { year: 2026, week: 50 };
+  const closed = toggleSessionClosed(state, week, "slot-mi");
+  assert.equal(sessionClosed(closed, 2026, 50, "slot-mi"), true);
+  assert.equal(sessionClosed(closed, 2026, 50, "slot-do"), false);
+  assert.equal(sessionClosed(state, 2026, 50, "slot-mi"), false);
+  const reopened = toggleSessionClosed(closed, week, "slot-mi");
+  assert.equal(sessionClosed(reopened, 2026, 50, "slot-mi"), false);
+  assert.equal(sessionClosed({ ...state, closedSessions: undefined }, 2026, 50, "slot-mi"), false);
 });
 
 function tableCard(recordedVisits, payment = "lastschrift") {

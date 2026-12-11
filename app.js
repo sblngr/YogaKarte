@@ -36,6 +36,8 @@ import {
   visibleParticipants,
   weekCancelled,
   slotCancelled,
+  sessionClosed,
+  toggleSessionClosed,
 } from "./js/model.js";
 import { averageRedemption, cancellations, droppedWeeks, newcomers, soldCards, yearsInState } from "./js/stats.js";
 import { importSheets } from "./js/importExcel.js";
@@ -60,6 +62,7 @@ let locked = false;
 let unlockError = "";
 let busy = false;
 let hiddenAt = null;
+let openedOn = new Date().toDateString();
 
 const LOCK_AFTER_MS = 5 * 60 * 1000;
 const FAILS_KEY = "yogakarte-fails";
@@ -167,6 +170,27 @@ function rhythmOptions(selected) {
   return RHYTHM.map((item) => `<option value="${item.id}" ${item.id === selected ? "selected" : ""}>${item.form}</option>`).join("");
 }
 
+function visitCountLabel(count) {
+  return count === 1 ? "1 Stunde" : `${count} Stunden`;
+}
+
+function todayKey() {
+  return new Date().toDateString();
+}
+
+function defaultSlotIndex() {
+  const today = new Date().getDay() || 7;
+  let best = 0;
+  let bestDay = 0;
+  db.settings.slots.forEach((slot, index) => {
+    if (slot.weekday <= today && slot.weekday > bestDay) {
+      best = index;
+      bestDay = slot.weekday;
+    }
+  });
+  return best;
+}
+
 function slotDayLabel(slot) {
   const date = weekDate(week.year, week.week, slot.weekday);
   return `${weekdays[slot.weekday - 1].slice(0, 2)} | ${date.getUTCDate()}.${date.getUTCMonth() + 1}.`;
@@ -181,10 +205,33 @@ function weekView() {
   const rows = visibleParticipants(db, asOf());
   const whole = weekCancelled(db, week.year, week.week);
   const slotOff = slot && slotCancelled(db, week.year, week.week, slot.id);
-  const presentCount = slot ? rows.filter((row) => row.card && db.attendances.some(
+  const presentRows = slot ? rows.filter((row) => row.card && db.attendances.some(
     (item) => item.cardId === row.card.id && item.slotId === slot.id && item.year === week.year && item.week === week.week,
-  )).length : 0;
-  const list = rows.map((row) => personRow(row, slot, whole || slotOff)).join("") || `<div class="panel"><p>Noch keine Teilnehmer. Lege die erste Karte an.</p></div>`;
+  )) : [];
+  const presentCount = presentRows.length;
+  const done = slot && !whole && !slotOff && sessionClosed(db, week.year, week.week, slot.id);
+  const list = done
+    ? presentRows.map((row) => personRow(row, slot, true)).join("") || `<div class="panel"><p class="muted">Niemand war da.</p></div>`
+    : rows.map((row) => personRow(row, slot, whole || slotOff)).join("") || `<div class="panel"><p>Noch keine Teilnehmer. Lege die erste Karte an.</p></div>`;
+  if (done) {
+    return `${weekHead()}
+    <div class="section-head"><p class="section-label">Abgeschlossen · ${presentCount} anwesend</p>
+      <button class="icon-button edit-button" data-action="session-edit" aria-label="Bearbeiten">✎</button></div>
+    <div class="list">${list}</div>`;
+  }
+  return `${weekHead()}
+    <div class="ausfall-row">
+      <button class="outline" data-action="ausfall-week" aria-pressed="${whole}" aria-label="${whole ? "Woche findet statt" : "Ganze Woche fällt aus"}">${whole ? "Woche findet statt" : "Woche entfällt"}</button>
+      ${whole ? "" : `<button class="outline" data-action="ausfall-slot" aria-pressed="${slotOff}" aria-label="${slotOff ? "Termin findet statt" : "Dieser Termin fällt aus"}">${slotOff ? "Termin findet statt" : "Termin entfällt"}</button>`}
+    </div>
+    ${whole ? `<p class="ausfall-note">Diese Woche fällt aus und zählt nicht zur Laufzeit.</p>` : ""}
+    ${slotOff && !whole ? `<p class="ausfall-note">Dieser Termin fällt aus.</p>` : ""}
+    <p class="section-label">${rows.length} Teilnehmer · ${presentCount} anwesend</p>
+    <div class="list">${list}</div>
+    ${slot && !whole && !slotOff && rows.length ? `<button class="primary close-session" data-action="session-close">Stunde abschließen</button>` : ""}`;
+}
+
+function weekHead() {
   return `${top("Woche", true)}
     <div class="week-bar">
       <button class="nav-arrow" data-action="week" data-delta="-1" aria-label="Vorige Woche">‹</button>
@@ -193,15 +240,7 @@ function weekView() {
     </div>
     ${same(week, asOf()) ? "" : `<button class="jump-today" data-action="today-week">Aktuelle KW</button>`}
     ${pickerMonth ? weekPicker() : ""}
-    <div class="segment">${db.settings.slots.map((item, index) => `<button data-action="slot" data-index="${index}" aria-pressed="${index === slotIndex}">${escapeHtml(slotDayLabel(item))}</button>`).join("")}</div>
-    <div class="ausfall-row">
-      <button class="outline" data-action="ausfall-week" aria-pressed="${whole}" aria-label="${whole ? "Woche findet statt" : "Ganze Woche fällt aus"}">${whole ? "Woche findet statt" : "Woche entfällt"}</button>
-      ${whole ? "" : `<button class="outline" data-action="ausfall-slot" aria-pressed="${slotOff}" aria-label="${slotOff ? "Termin findet statt" : "Dieser Termin fällt aus"}">${slotOff ? "Termin findet statt" : "Termin entfällt"}</button>`}
-    </div>
-    ${whole ? `<p class="ausfall-note">Diese Woche fällt aus und zählt nicht zur Laufzeit.</p>` : ""}
-    ${slotOff && !whole ? `<p class="ausfall-note">Dieser Termin fällt aus.</p>` : ""}
-    <p class="section-label">${rows.length} Teilnehmer · ${presentCount} anwesend</p>
-    <div class="list">${list}</div>`;
+    <div class="segment">${db.settings.slots.map((item, index) => `<button data-action="slot" data-index="${index}" aria-pressed="${index === slotIndex}">${escapeHtml(slotDayLabel(item))}</button>`).join("")}</div>`;
 }
 
 const monthNames = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
@@ -506,7 +545,7 @@ function historyBlock(cards) {
     const open = expandedCardId === card.id;
     const visits = db.attendances.filter((item) => item.cardId === card.id && !item.pendingNext);
     const endLabel = { renewed: "verlängert", expired: "abgelaufen", ended: "gekündigt" }[card.closed.reason] || "abgeschlossen";
-    return `<li><button class="card-link" data-action="expand" data-id="${card.id}" aria-expanded="${open}">Start KW ${card.startWeek}/${card.startYear} · ${endLabel}</button>
+    return `<li><button class="card-link" data-action="expand" data-id="${card.id}" aria-expanded="${open}">Start KW ${card.startWeek}/${card.startYear} · ${endLabel} · ${visitCountLabel(evaluateCard(db, card, asOf()).attendanceCount)}</button>
       ${open ? `<h3 class="sub-title">Termine</h3><ul class="terms">${visitItems(visits, card)}</ul>${card.note ? `<p class="muted">${escapeHtml(card.note)}</p>` : ""}` : ""}</li>`;
   }).join("")}</ul></section>`;
 }
@@ -600,6 +639,7 @@ async function tryUnlock(code) {
     const state = await unlock(code);
     localStorage.removeItem(FAILS_KEY);
     db = prepare(state);
+    slotIndex = defaultSlotIndex();
     locked = false;
     busy = false;
     render();
@@ -737,6 +777,7 @@ app.addEventListener("click", (event) => {
   if (action === "week") week = addWeeks(week, Number(target.dataset.delta));
   if (action === "today-week") {
     week = todayWeek();
+    slotIndex = defaultSlotIndex();
     pickerMonth = null;
   }
   if (action === "open-picker") {
@@ -770,6 +811,10 @@ app.addEventListener("click", (event) => {
   if (action === "archive-list") screen = "archive";
   if (action === "settings") screen = "settings";
   if (action === "add") openNewParticipant();
+  if (action === "session-close" || action === "session-edit") {
+    commit(toggleSessionClosed(db, week, db.settings.slots[slotIndex].id));
+    scrollTo(0, 0);
+  }
   if (action === "ausfall-week") commit(toggleAusfall(db, week, null));
   if (action === "ausfall-slot") commit(toggleAusfall(db, week, db.settings.slots[slotIndex].id));
   if (action === "pay") commit(confirmPayment(db, target.dataset.id, asOf()));
@@ -1070,10 +1115,20 @@ document.addEventListener("visibilitychange", () => {
   if (!locked && hiddenAt && Date.now() - hiddenAt >= LOCK_AFTER_MS) lockApp();
   hiddenAt = null;
   document.body.classList.remove("veiled");
+  if (!locked && todayKey() !== openedOn) {
+    openedOn = todayKey();
+    week = todayWeek();
+    slotIndex = defaultSlotIndex();
+    db = prepare(db);
+    render();
+  }
 });
 
 loadRecord().then((stored) => {
   if (isSealed(stored)) locked = true;
-  else db = stored ? prepare(stored) : emptyState();
+  else {
+    db = stored ? prepare(stored) : emptyState();
+    slotIndex = defaultSlotIndex();
+  }
   render();
 });

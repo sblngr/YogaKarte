@@ -58,7 +58,21 @@ export function emptyState() {
     cards: [],
     attendances: [],
     ausfall: [],
+    closedSessions: [],
   };
+}
+
+export function sessionClosed(state, year, week, slotId) {
+  return (state.closedSessions || []).some((item) => item.year === year && item.week === week && item.slotId === slotId);
+}
+
+export function toggleSessionClosed(state, week, slotId) {
+  const next = clone(state);
+  const list = next.closedSessions || [];
+  next.closedSessions = sessionClosed(next, week.year, week.week, slotId)
+    ? list.filter((item) => !(item.year === week.year && item.week === week.week && item.slotId === slotId))
+    : [...list, { year: week.year, week: week.week, slotId }];
+  return next;
 }
 
 export function newId() {

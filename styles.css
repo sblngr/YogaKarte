@@ -181,6 +181,10 @@ ul { margin: 0; }
   text-transform: uppercase;
 }
 .list { display: grid; gap: 8px; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 24px 0 10px; }
+.section-head .section-label { margin: 0; }
+.edit-button { width: 40px; height: 40px; min-height: 40px; font-size: 1.15rem; }
+.close-session { width: 100%; margin-top: 16px; }
 
 /* Karten und Zeilen */
 .panel, .person, .stat-card {
@@ -245,7 +249,8 @@ ul { margin: 0; }
   font-weight: 700;
 }
 .check.on { background: var(--sage); color: white; border-color: var(--sage); }
-.check:disabled { background: var(--paper); }
+.check:disabled:not(.on) { background: var(--paper); }
+.check.on:disabled { background: var(--sage); color: white; border-color: var(--sage); opacity: 1; }
 .hot { box-shadow: inset 0 0 0 2px var(--clay), var(--shadow); background: #fbf3ef; }
 .paused { background: var(--sand-soft); }
 .hint-row { grid-template-columns: 1fr auto; }
