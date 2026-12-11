@@ -59,7 +59,45 @@ export function emptyState() {
     attendances: [],
     ausfall: [],
     closedSessions: [],
+    trials: [],
+    sessionCounts: [],
   };
+}
+
+export function addTrial(state, week, slotId, date) {
+  const next = clone(state);
+  next.trials = [...(next.trials || [])];
+  next.trials.push({
+    id: newId(),
+    year: week.year,
+    week: week.week,
+    slotId,
+    date: date || null,
+  });
+  return next;
+}
+
+export function removeTrial(state, trialId) {
+  const next = clone(state);
+  next.trials = (next.trials || []).filter((item) => item.id !== trialId);
+  return next;
+}
+
+export function setTrialCount(state, week, slotId, count, date) {
+  const next = clone(state);
+  const others = (next.trials || []).filter((item) => !(item.year === week.year && item.week === week.week && item.slotId === slotId));
+  const n = Math.max(0, Math.min(50, Number(count) || 0));
+  next.trials = [
+    ...others,
+    ...Array.from({ length: n }, () => ({
+      id: newId(),
+      year: week.year,
+      week: week.week,
+      slotId,
+      date: date || null,
+    })),
+  ];
+  return next;
 }
 
 export function sessionClosed(state, year, week, slotId) {

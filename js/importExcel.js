@@ -21,6 +21,9 @@ export function importSheets(state, sheets) {
     cards: state.cards.map((card) => ({ ...card, pauses: [...(card.pauses || [])] })),
     attendances: [...state.attendances],
     ausfall: [...state.ausfall],
+    trials: [...(state.trials || [])],
+    sessionCounts: [...(state.sessionCounts || [])],
+    closedSessions: [...(state.closedSessions || [])],
   };
   const yearNames = Object.keys(sheets)
     .filter((name) => /^\d{2}$/.test(name) && Number(name) >= 22)

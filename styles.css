@@ -185,6 +185,13 @@ ul { margin: 0; }
 .section-head .section-label { margin: 0; }
 .edit-button { width: 40px; height: 40px; min-height: 40px; font-size: 1.15rem; }
 .close-session { width: 100%; margin-top: 16px; }
+.trial-panel { margin-top: 4px; }
+.trial-stepper { display: flex; align-items: center; gap: 14px; margin-top: 12px; }
+.trial-stepper strong { min-width: 2rem; text-align: center; font-size: 1.3rem; }
+.trial-stepper .secondary { width: 44px; padding: 0; }
+.stat-grid.tight { margin: 12px 0 8px; }
+.fold.nested { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.fold.nested > summary { font-size: 0.95rem; }
 
 /* Karten und Zeilen */
 .panel, .person, .stat-card {

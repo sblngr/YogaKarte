@@ -39,8 +39,10 @@ import {
   slotCancelled,
   sessionClosed,
   toggleSessionClosed,
+  setTrialCount,
 } from "./js/model.js";
-import { averageAttendance, averageRedemption, cancellations, droppedWeeks, newcomers, soldCards, yearsInState } from "./js/stats.js";
+import { applyRetention, cardHistoryDetail, namesKeptForWeek, sessionParticipantCount, sessionTrialCount, weekEditable } from "./js/retention.js";
+import { attendanceRows, averageAttendance, averageRedemption, cancellations, droppedWeeks, newcomers, overallAttendanceRows, overallStats, soldCards, trialStats, yearsInState } from "./js/stats.js";
 import { importSheets } from "./js/importExcel.js";
 import { checkCode, forgetKey, isProtected, loadRecord, protect, saveState, unlock, unprotect, wipe } from "./js/store.js";
 import { isSealed, isValidCode } from "./js/vault.js";
@@ -75,15 +77,20 @@ function asOf() {
 }
 
 function commit(next) {
-  db = renewMonthly(normalizeAll(next), asOf());
+  db = renewMonthly(applyRetention(normalizeAll(next), asOf().year), asOf());
   saveState(db);
   render();
 }
 
 function prepare(stored) {
-  const ready = normalizeAll(stored);
+  const ready = applyRetention(normalizeAll({
+    ...stored,
+    trials: stored.trials || [],
+    sessionCounts: stored.sessionCounts || [],
+    closedSessions: stored.closedSessions || [],
+  }), asOf().year);
   const renewed = renewMonthly(ready, asOf());
-  if (renewed !== ready) saveState(renewed);
+  saveState(renewed);
   return renewed;
 }
 
@@ -214,33 +221,62 @@ function weekdayOptions(selected) {
 
 function weekView() {
   const slot = db.settings.slots[slotIndex];
-  const rows = participantsForWeek(db, week);
+  const keepNames = namesKeptForWeek(week, asOf().year);
+  const editable = weekEditable(week);
   const whole = weekCancelled(db, week.year, week.week);
   const slotOff = slot && slotCancelled(db, week.year, week.week, slot.id);
+  const trials = slot ? sessionTrialCount(db, week.year, week.week, slot.id) : 0;
+  if (!keepNames) {
+    const people = slot ? sessionParticipantCount(db, week.year, week.week, slot.id) : 0;
+    return `${weekHead()}
+      <p class="muted intro">Für ${week.year} sind nur noch Teilnehmerzahlen gespeichert.</p>
+      <div class="panel"><strong>${people} Teilnehmer</strong><p class="muted">${trials ? `${trials} Probetraining${trials === 1 ? "" : "s"}` : "Keine Probetrainings"}</p></div>`;
+  }
+  const rows = participantsForWeek(db, week);
   const presentRows = slot ? rows.filter((row) => row.card && db.attendances.some(
     (item) => item.cardId === row.card.id && item.slotId === slot.id && item.year === week.year && item.week === week.week,
   )) : [];
   const presentCount = presentRows.length;
   const done = slot && !whole && !slotOff && sessionClosed(db, week.year, week.week, slot.id);
+  const locked = !editable || done || whole || slotOff;
   const list = done
     ? presentRows.map((row) => personRow(row, slot, true)).join("") || `<div class="panel"><p class="muted">Niemand war da.</p></div>`
-    : rows.map((row) => personRow(row, slot, whole || slotOff)).join("") || `<div class="panel"><p>Noch keine Teilnehmer. Lege die erste Karte an.</p></div>`;
+    : rows.map((row) => personRow(row, slot, locked)).join("") || `<div class="panel"><p>Noch keine Teilnehmer. Lege die erste Karte an.</p></div>`;
+  const trialBlock = trialEditor(slot, trials, editable && !whole && !slotOff);
   if (done) {
     return `${weekHead()}
-    <div class="section-head"><p class="section-label">Abgeschlossen · ${presentCount} anwesend</p>
-      <button class="icon-button edit-button" data-action="session-edit" aria-label="Bearbeiten">✎</button></div>
-    <div class="list">${list}</div>`;
+    <div class="section-head"><p class="section-label">Abgeschlossen · ${presentCount} anwesend${trials ? ` · ${trials} Probe` : ""}</p>
+      ${editable ? `<button class="icon-button edit-button" data-action="session-edit" aria-label="Bearbeiten">✎</button>` : ""}</div>
+    <div class="list">${list}</div>
+    ${trialBlock}`;
   }
   return `${weekHead()}
-    <div class="ausfall-row">
+    ${editable ? `<div class="ausfall-row">
       <button class="outline" data-action="ausfall-week" aria-pressed="${whole}" aria-label="${whole ? "Woche findet statt" : "Ganze Woche fällt aus"}">${whole ? "Woche findet statt" : "Woche entfällt"}</button>
       ${whole ? "" : `<button class="outline" data-action="ausfall-slot" aria-pressed="${slotOff}" aria-label="${slotOff ? "Termin findet statt" : "Dieser Termin fällt aus"}">${slotOff ? "Termin findet statt" : "Termin entfällt"}</button>`}
-    </div>
+    </div>` : `<p class="muted intro">Änderungen sind nur für die letzten zwei Monate möglich.</p>`}
     ${whole ? `<p class="ausfall-note">Diese Woche fällt aus und zählt nicht zur Laufzeit.</p>` : ""}
     ${slotOff && !whole ? `<p class="ausfall-note">Dieser Termin fällt aus.</p>` : ""}
     <p class="section-label">${rows.length} Teilnehmer · ${presentCount} anwesend</p>
     <div class="list">${list}</div>
-    ${slot && !whole && !slotOff && rows.length ? `<button class="primary close-session" data-action="session-close">Stunde abschließen</button>` : ""}`;
+    ${trialBlock}
+    ${slot && editable && !whole && !slotOff && rows.length ? `<button class="primary close-session" data-action="session-close">Stunde abschließen</button>` : ""}`;
+}
+
+function trialEditor(slot, count, canEdit) {
+  if (!slot) return "";
+  if (!canEdit) {
+    return `<div class="panel trial-panel"><h2>Probetrainings</h2><p class="muted">${count ? `${count} an diesem Termin` : "Keine"}</p></div>`;
+  }
+  return `<div class="panel trial-panel">
+    <h2>Probetrainings</h2>
+    <p class="muted">Zusätzlich zur Teilnehmerliste, ohne Zehnerkarte.</p>
+    <div class="trial-stepper">
+      <button class="secondary" type="button" data-action="trial-dec" ${count ? "" : "disabled"} aria-label="Weniger">−</button>
+      <strong>${count}</strong>
+      <button class="secondary" type="button" data-action="trial-inc" aria-label="Mehr">+</button>
+    </div>
+  </div>`;
 }
 
 function weekHead() {
@@ -358,6 +394,11 @@ function hintsView() {
   return `${top("Hinweise")}${blocks || `<div class="panel"><p>Keine offenen Hinweise.</p></div>`}`;
 }
 
+function slotShort(slotId) {
+  const slot = db.settings.slots.find((item) => item.id === slotId);
+  return slot ? weekdays[slot.weekday - 1].slice(0, 2) : "–";
+}
+
 function statsView() {
   const years = yearsInState(db);
   if (!years.includes(statYear)) statYear = years[0] || asOf().year;
@@ -366,14 +407,36 @@ function statsView() {
   const stops = cancellations(db, statYear);
   const drops = droppedWeeks(db, statYear);
   const perDay = averageAttendance(db, statYear);
+  const dayRows = attendanceRows(db, statYear);
+  const trials = trialStats(db, statYear);
+  const overall = overallStats(db, asOf());
+  const overallDays = overallAttendanceRows(db);
   return `${top("Statistik")}
+    <section class="panel">
+      <h2>Gesamt</h2>
+      <div class="stat-grid tight">
+        <div class="stat-card"><span class="stat-number">${overall.people}</span><span class="muted">Teilnehmer insgesamt</span></div>
+        <div class="stat-card"><span class="stat-number">${overall.stayWeeks == null ? "–" : overall.stayWeeks.toLocaleString("de-DE")}</span><span class="muted">Wochen Verweildauer im Durchschnitt</span></div>
+        <div class="stat-card wide"><span class="stat-number">${overall.cardsPerPerson == null ? "–" : overall.cardsPerPerson.toLocaleString("de-DE")}</span><span class="muted">Zehnerkarten pro Person im Durchschnitt</span></div>
+      </div>
+      <details class="fold nested"><summary>Trainingstage insgesamt</summary>
+        <ul class="terms">${overallDays.map((row) => `<li>KW ${row.week}/${row.year} · ${escapeHtml(slotShort(row.slotId))} · ${row.count} Teilnehmer</li>`).join("") || "<li class=\"muted\">Noch keine</li>"}</ul>
+      </details>
+    </section>
     <div class="year-row"><label for="stat-year">Kalenderjahr</label>
     <select id="stat-year" data-action="stat-year">${years.map((year) => `<option value="${year}" ${year === statYear ? "selected" : ""}>${year}</option>`).join("") || `<option value="${statYear}">${statYear}</option>`}</select></div>
     <div class="stat-grid">
       <div class="stat-card"><span class="stat-number">${soldCards(db, statYear).length}</span><span class="muted">${soldCards(db, statYear).length === 1 ? "verkaufte Karte" : "verkaufte Karten"}, laufende mitgezählt</span></div>
       <div class="stat-card"><span class="stat-number">${average ? average.average.toLocaleString("de-DE") : "–"}</span><span class="muted">Wochen durchschnittliche Einlösung${average ? `, ${average.count} ${average.count === 1 ? "Karte" : "Karten"}` : ""}</span></div>
-      <div class="stat-card wide"><span class="stat-number">${perDay ? perDay.average.toLocaleString("de-DE") : "–"}</span><span class="muted">Teilnehmer pro Trainingstag im Durchschnitt${perDay ? `, ${perDay.sessions} ${perDay.sessions === 1 ? "Trainingstag" : "Trainingstage"}${perDay.bySlot.length > 1 ? ` · ${perDay.bySlot.map((row) => `${escapeHtml(weekdays[row.slot.weekday - 1].slice(0, 2))} ${row.average.toLocaleString("de-DE")}`).join(" · ")}` : ""}` : ". Gezählt werden Termine mit Datum."}</span></div>
+      <div class="stat-card wide"><span class="stat-number">${perDay ? perDay.average.toLocaleString("de-DE") : "–"}</span><span class="muted">Teilnehmer pro Trainingstag im Durchschnitt${perDay ? `, ${perDay.sessions} ${perDay.sessions === 1 ? "Trainingstag" : "Trainingstage"}${perDay.bySlot.length > 1 ? ` · ${perDay.bySlot.map((row) => `${escapeHtml(weekdays[row.slot.weekday - 1].slice(0, 2))} ${row.average.toLocaleString("de-DE")}`).join(" · ")}` : ""}` : ""}</span></div>
+      <div class="stat-card wide"><span class="stat-number">${trials.total}</span><span class="muted">${trials.total === 1 ? "Probetraining" : "Probetrainings"}</span></div>
     </div>
+    <details class="panel fold"><summary>Trainingstage ${statYear}</summary>
+      <ul class="terms">${dayRows.map((row) => `<li>KW ${row.week} · ${escapeHtml(slotShort(row.slotId))} · ${row.count} Teilnehmer</li>`).join("") || "<li class=\"muted\">Noch keine</li>"}</ul>
+    </details>
+    <details class="panel fold"><summary>Probetrainings ${statYear}</summary>
+      <ul class="terms">${trials.rows.map((row) => `<li>KW ${row.week} · ${escapeHtml(slotShort(row.slotId))} · ${row.trials}</li>`).join("") || "<li class=\"muted\">Keine</li>"}</ul>
+    </details>
     <details class="panel fold"><summary>${fresh.length} ${fresh.length === 1 ? "Neuzugang" : "Neuzugänge"}</summary><ul class="terms">${fresh.map((person) => `<li>${escapeHtml(personName(person))}, Start KW ${person.startWeek}</li>`).join("") || "<li class=\"muted\">Keine</li>"}</ul></details>
     <details class="panel fold"><summary>${stops.length} ${stops.length === 1 ? "Kündigung" : "Kündigungen"}</summary><ul class="terms">${stops.map((row) => `<li>${escapeHtml(personName(row.person))}${row.week ? `, KW ${row.week}` : ""}</li>`).join("") || "<li class=\"muted\">Keine</li>"}</ul></details>
     <section class="panel"><h2>Ausgefallene Wochen</h2><p class="muted">${drops.map((item) => `KW ${item.week}`).join(", ") || "Keine ganze Woche"}</p></section>`;
@@ -568,8 +631,11 @@ function historyBlock(cards) {
     const open = expandedCardId === card.id;
     const visits = db.attendances.filter((item) => item.cardId === card.id && !item.pendingNext);
     const endLabel = { renewed: "verlängert", expired: "abgelaufen", ended: "gekündigt" }[card.closed.reason] || "abgeschlossen";
+    const withDates = cardHistoryDetail(card, asOf().year);
     return `<li><button class="card-link" data-action="expand" data-id="${card.id}" aria-expanded="${open}">Start KW ${card.startWeek}/${card.startYear} · ${endLabel} · ${visitCountLabel(evaluateCard(db, card, asOf()).attendanceCount)}</button>
-      ${open ? `<h3 class="sub-title">Termine</h3><ul class="terms">${visitItems(visits, card)}</ul>${card.note ? `<p class="muted">${escapeHtml(card.note)}</p>` : ""}` : ""}</li>`;
+      ${open ? (withDates
+        ? `<h3 class="sub-title">Termine</h3><ul class="terms">${visitItems(visits, card)}</ul>${card.note ? `<p class="muted">${escapeHtml(card.note)}</p>` : ""}`
+        : `<p class="muted">Einzeltermine werden nur für ${asOf().year - 1} und ${asOf().year} aufbewahrt.</p>${card.note ? `<p class="muted">${escapeHtml(card.note)}</p>` : ""}`) : ""}</li>`;
   }).join("")}</ul></section>`;
 }
 
@@ -820,7 +886,17 @@ app.addEventListener("click", (event) => {
     pickerMonth = null;
   }
   if (action === "slot") slotIndex = Number(target.dataset.index);
-  if (action === "attend") commit(toggleAttendance(db, target.dataset.id, db.settings.slots[slotIndex].id, week, asOf()));
+  if (action === "attend") {
+    if (!weekEditable(week) || !namesKeptForWeek(week, asOf().year)) return;
+    commit(toggleAttendance(db, target.dataset.id, db.settings.slots[slotIndex].id, week, asOf()));
+  }
+  if (action === "trial-inc" || action === "trial-dec") {
+    if (!weekEditable(week) || !namesKeptForWeek(week, asOf().year)) return;
+    const slot = db.settings.slots[slotIndex];
+    if (!slot) return;
+    const nextCount = sessionTrialCount(db, week.year, week.week, slot.id) + (action === "trial-inc" ? 1 : -1);
+    commit(setTrialCount(db, week, slot.id, nextCount, ymd(weekDate(week.year, week.week, slot.weekday))));
+  }
   if (action === "open") {
     const person = db.participants.find((item) => item.id === target.dataset.id);
     if (person?.deleted) return;
@@ -837,11 +913,18 @@ app.addEventListener("click", (event) => {
   if (action === "settings") screen = "settings";
   if (action === "add") openNewParticipant();
   if (action === "session-close" || action === "session-edit") {
+    if (!weekEditable(week) || !namesKeptForWeek(week, asOf().year)) return;
     commit(toggleSessionClosed(db, week, db.settings.slots[slotIndex].id));
     scrollTo(0, 0);
   }
-  if (action === "ausfall-week") commit(toggleAusfall(db, week, null));
-  if (action === "ausfall-slot") commit(toggleAusfall(db, week, db.settings.slots[slotIndex].id));
+  if (action === "ausfall-week") {
+    if (!weekEditable(week)) return;
+    commit(toggleAusfall(db, week, null));
+  }
+  if (action === "ausfall-slot") {
+    if (!weekEditable(week)) return;
+    commit(toggleAusfall(db, week, db.settings.slots[slotIndex].id));
+  }
   if (action === "pay") commit(confirmPayment(db, target.dataset.id, asOf()));
   if (action === "undo-pay") commit(undoPayment(db, target.dataset.id));
   if (action === "close-ended") commit(closeEndedCard(db, target.dataset.id, asOf()));
@@ -863,7 +946,7 @@ app.addEventListener("click", (event) => {
     lockApp();
     return;
   }
-  if (action !== "attend" && action !== "ausfall-week" && action !== "ausfall-slot" && action !== "pay" && action !== "undo-pay" && action !== "close-ended" && action !== "undo-cancel" && action !== "archive" && action !== "fresh" && action !== "delete-pause") render();
+  if (action !== "attend" && action !== "ausfall-week" && action !== "ausfall-slot" && action !== "pay" && action !== "undo-pay" && action !== "close-ended" && action !== "undo-cancel" && action !== "archive" && action !== "fresh" && action !== "delete-pause" && action !== "trial-inc" && action !== "trial-dec" && action !== "session-close" && action !== "session-edit") render();
 });
 
 app.addEventListener("input", (event) => {
@@ -1000,7 +1083,7 @@ function askDelete(personId) {
   if (!person) return;
   dialog = {
     title: "Löschen",
-    body: `${personName(person)} wird anonymisiert: Es bleiben Vorname, Anfangsbuchstabe des Nachnamens sowie Eintritt und Löschdatum. Karten und Termine bleiben in Statistik und alten Teilnehmerlisten. Die Person erscheint nicht mehr unter den aktiven oder archivierten Teilnehmern und lässt sich nicht mehr öffnen.`,
+    body: `${personName(person)} wird anonymisiert: Es bleiben Vorname, Anfangsbuchstabe des Nachnamens sowie Eintritt und Löschdatum. Namen und Einzeltermine werden für das laufende und das vorausgehende Kalenderjahr behalten, ältere Tage nur als Teilnehmerzahl. Die Person erscheint nicht mehr unter den aktiven oder archivierten Teilnehmern.`,
     confirm: "Löschen",
     danger: true,
     onSubmit: () => {
