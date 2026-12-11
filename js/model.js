@@ -304,6 +304,30 @@ export function currentCard(state, participantId, asOf) {
   );
 }
 
+export function cardCoversWeek(state, card, week) {
+  if (compare(week, cardStart(card)) < 0) return false;
+  if (!card.closed) return true;
+  if (card.closed.at) return compare(week, card.closed.at) <= 0;
+  if (card.closed.successorId || card.closed.successorStart) {
+    const successor = successorOf(state, card);
+    const until = successor ? cardStart(successor) : card.closed.successorStart;
+    if (until) return compare(week, until) < 0;
+  }
+  if (card.cancelled) return compare(week, { year: card.cancelled.year, week: card.cancelled.week }) <= 0;
+  return compare(week, projectEnd(cardStart(card), excludedKeys(card, state))) <= 0;
+}
+
+export function cardAt(state, participantId, week) {
+  const cards = state.cards
+    .filter((card) => card.participantId === participantId && compare(cardStart(card), week) <= 0)
+    .slice()
+    .sort((a, b) => compare(cardStart(a), cardStart(b)) || a.id.localeCompare(b.id));
+  for (let index = cards.length - 1; index >= 0; index -= 1) {
+    if (cardCoversWeek(state, cards[index], week)) return cards[index];
+  }
+  return null;
+}
+
 export function compareFirstName(a, b) {
   const byFirst = a.firstName.localeCompare(b.firstName, "de", { sensitivity: "base" });
   if (byFirst) return byFirst;
@@ -312,12 +336,24 @@ export function compareFirstName(a, b) {
 
 export function visibleParticipants(state, asOf) {
   return state.participants
-    .filter((person) => !person.archived)
+    .filter((person) => !person.archived && !person.deleted)
     .map((person) => {
       const card = currentCard(state, person.id, asOf);
       const evaluation = card ? evaluateCard(state, card, asOf) : null;
       return { person, card, evaluation };
     })
+    .sort((a, b) => (a.person.rhythm === "garnicht") - (b.person.rhythm === "garnicht") || compareFirstName(a.person, b.person));
+}
+
+/** Teilnehmer mit gültigem Vertrag in der Kalenderwoche, auch stillgelegt oder später gelöscht. */
+export function participantsForWeek(state, week) {
+  return state.participants
+    .map((person) => {
+      const card = cardAt(state, person.id, week);
+      if (!card) return null;
+      return { person, card, evaluation: evaluateCard(state, card, week) };
+    })
+    .filter(Boolean)
     .sort((a, b) => (a.person.rhythm === "garnicht") - (b.person.rhythm === "garnicht") || compareFirstName(a.person, b.person));
 }
 
@@ -331,9 +367,10 @@ export function weekCancelled(state, year, week) {
 
 export function toggleAttendance(state, participantId, slotId, week, asOf) {
   const next = clone(state);
-  const card = openCardFor(next, participantId, asOf);
-  if (!card) return next;
-  if (compare(week, cardStart(card)) < 0) return next;
+  const person = next.participants.find((item) => item.id === participantId);
+  if (person?.deleted) return next;
+  const card = cardAt(next, participantId, week);
+  if (!card || card.closed) return next;
   if (slotCancelled(next, week.year, week.week, slotId)) return next;
   const evaluation = evaluateCard(next, card, asOf);
   if (evaluation.phase === "endedNoCharge") return next;
@@ -635,12 +672,20 @@ export function archiveParticipant(state, participantId, archived) {
   return next;
 }
 
-export function deleteParticipant(state, participantId) {
+export function deleteParticipant(state, participantId, asOf, date) {
   const next = clone(state);
-  const cardIds = new Set(next.cards.filter((card) => card.participantId === participantId).map((card) => card.id));
-  next.participants = next.participants.filter((person) => person.id !== participantId);
-  next.cards = next.cards.filter((card) => card.participantId !== participantId);
-  next.attendances = next.attendances.filter((item) => !cardIds.has(item.cardId));
+  const person = next.participants.find((item) => item.id === participantId);
+  if (!person || person.deleted) return next;
+  const initial = (person.lastName || "").trim().charAt(0).toLocaleUpperCase("de-DE") || "?";
+  person.lastName = `${initial}.`;
+  person.deleted = true;
+  person.deletedAt = date;
+  person.archived = true;
+  person.rhythm = "garnicht";
+  for (const card of next.cards) {
+    if (card.participantId !== participantId || card.closed) continue;
+    card.closed = { reason: "ended", successorId: null, byDelete: true, at: { year: asOf.year, week: asOf.week } };
+  }
   return next;
 }
 

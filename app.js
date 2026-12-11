@@ -34,6 +34,7 @@ import {
   updateCardStart,
   updateParticipant,
   visibleParticipants,
+  participantsForWeek,
   weekCancelled,
   slotCancelled,
   sessionClosed,
@@ -88,6 +89,17 @@ function prepare(stored) {
 
 function personName(person) {
   return `${person.firstName} ${person.lastName}`;
+}
+
+function todayIso() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+function entryExitLine(person) {
+  const start = `ab KW ${person.startWeek}/${person.startYear}`;
+  if (!person.deleted) return start;
+  return `${start} · gelöscht am ${deDate(person.deletedAt)}`;
 }
 
 function deDate(iso) {
@@ -202,7 +214,7 @@ function weekdayOptions(selected) {
 
 function weekView() {
   const slot = db.settings.slots[slotIndex];
-  const rows = visibleParticipants(db, asOf());
+  const rows = participantsForWeek(db, week);
   const whole = weekCancelled(db, week.year, week.week);
   const slotOff = slot && slotCancelled(db, week.year, week.week, slot.id);
   const presentRows = slot ? rows.filter((row) => row.card && db.attendances.some(
@@ -293,6 +305,18 @@ function weekPicker() {
 }
 
 function personRow(row, slot, locked) {
+  const present = row.card && db.attendances.some(
+    (item) => item.cardId === row.card.id && item.slotId === slot.id && item.year === week.year && item.week === week.week,
+  );
+  if (row.person.deleted) {
+    return `<article class="person">
+      <button class="check ${present ? "on" : ""}" disabled aria-pressed="${Boolean(present)}">${present ? "✓" : ""}</button>
+      <span class="person-main">
+        <strong>${escapeHtml(personName(row.person))}</strong>
+        <small>${escapeHtml(entryExitLine(row.person))}</small>
+      </span>
+    </article>`;
+  }
   if (!row.card) {
     return `<article class="person">
       <button class="check" disabled aria-label="Keine laufende Karte"></button>
@@ -304,15 +328,12 @@ function personRow(row, slot, locked) {
       <button class="info-button" data-action="open" data-id="${row.person.id}">Info</button>
     </article>`;
   }
-  const present = db.attendances.some(
-    (item) => item.cardId === row.card.id && item.slotId === slot.id && item.year === week.year && item.week === week.week,
-  );
-  const hot = row.evaluation.hint && !row.evaluation.paused;
+  const hot = row.evaluation.hint && !row.evaluation.paused && !row.card.closed;
   const line = statusLine(row.person, row.card, row.evaluation);
-  const disabled = locked || row.evaluation.phase === "endedNoCharge";
+  const disabled = locked || row.card.closed || row.evaluation.phase === "endedNoCharge";
   return `<article class="person ${hot ? "hot" : ""} ${row.evaluation.paused ? "paused" : ""}">
     <button class="check ${present ? "on" : ""}" data-action="attend" data-id="${row.person.id}" ${disabled ? "disabled" : ""} aria-pressed="${present}">${present ? "✓" : ""}</button>
-    <button class="person-main" data-action="attend" data-id="${row.person.id}" ${disabled ? "disabled" : ""}>
+    <button class="person-main" data-action="${disabled ? "open" : "attend"}" data-id="${row.person.id}" ${disabled && !row.card.closed ? "disabled" : ""}>
       <strong>${escapeHtml(personName(row.person))}</strong>
       <small>${row.evaluation.attendanceCount} von 10 · ${runtimeLabel(row.evaluation.countedWeeks)}</small>
       <small>Start KW ${row.person.startWeek}/${row.person.startYear} · ${rhythmLabel(row.person.rhythm)}</small>
@@ -360,7 +381,7 @@ function statsView() {
 
 function detailView() {
   const person = db.participants.find((item) => item.id === selectedId);
-  if (!person) return top("Teilnehmer");
+  if (!person || person.deleted) return `${top("Teilnehmer")}<button class="back" data-action="back">Zurück</button><div class="panel"><p class="muted">Diese Person wurde gelöscht und lässt sich nicht mehr öffnen.</p></div>`;
   const card = currentCard(db, person.id, asOf()) || db.cards.filter((item) => item.participantId === person.id).at(-1);
   const evaluation = card && !card.closed ? evaluateCard(db, card, asOf()) : null;
   const history = db.cards.filter((item) => item.participantId === person.id && item.closed);
@@ -514,7 +535,7 @@ function archiveSpan(cards) {
 }
 
 function archiveView() {
-  const people = db.participants.filter((person) => person.archived).sort(compareFirstName);
+  const people = db.participants.filter((person) => person.archived && !person.deleted).sort(compareFirstName);
   const rows = people.map((person) => {
     const cards = db.cards.filter((card) => card.participantId === person.id);
     const closed = cards.filter((card) => card.closed).length;
@@ -534,7 +555,7 @@ function archiveView() {
   }).join("");
   return `<header class="top"><h1>Archiv</h1></header>
     <button class="back" data-action="archive-back">Zurück</button>
-    <p class="muted intro">Hier liegen archivierte Teilnehmer. Ein Tipp zeigt die Karten und Termine. Löschen entfernt die Person vollständig.</p>
+    <p class="muted intro">Hier liegen archivierte Teilnehmer. Ein Tipp zeigt die Karten und Termine. Löschen anonymisiert die Person: Vorname und Anfangsbuchstabe bleiben für Statistik und alte Listen.</p>
     <div class="list">${rows || `<div class="panel"><p>Niemand ist archiviert.</p></div>`}</div>`;
 }
 
@@ -755,7 +776,7 @@ function top(title, withAdd = false) {
 }
 
 function archiveCount() {
-  return db.participants.filter((person) => person.archived).length;
+  return db.participants.filter((person) => person.archived && !person.deleted).length;
 }
 
 function dialogHtml() {
@@ -801,6 +822,8 @@ app.addEventListener("click", (event) => {
   if (action === "slot") slotIndex = Number(target.dataset.index);
   if (action === "attend") commit(toggleAttendance(db, target.dataset.id, db.settings.slots[slotIndex].id, week, asOf()));
   if (action === "open") {
+    const person = db.participants.find((item) => item.id === target.dataset.id);
+    if (person?.deleted) return;
     returnScreen = screen === "archive" ? "archive" : "week";
     selectedId = target.dataset.id;
     screen = "detail";
@@ -977,13 +1000,16 @@ function askDelete(personId) {
   if (!person) return;
   dialog = {
     title: "Löschen",
-    body: `${personName(person)} und alle Karten werden unwiderruflich gelöscht.`,
+    body: `${personName(person)} wird anonymisiert: Es bleiben Vorname, Anfangsbuchstabe des Nachnamens sowie Eintritt und Löschdatum. Karten und Termine bleiben in Statistik und alten Teilnehmerlisten. Die Person erscheint nicht mehr unter den aktiven oder archivierten Teilnehmern und lässt sich nicht mehr öffnen.`,
     confirm: "Löschen",
     danger: true,
     onSubmit: () => {
       dialog = null;
-      if (selectedId === personId) selectedId = null;
-      commit(deleteParticipant(db, personId));
+      if (selectedId === personId) {
+        selectedId = null;
+        screen = "archive";
+      }
+      commit(deleteParticipant(db, personId, asOf(), todayIso()));
     },
   };
   render();

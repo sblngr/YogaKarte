@@ -27,6 +27,7 @@ import {
   undoCancellation,
   undoPayment,
   visibleParticipants,
+  participantsForWeek,
 } from "../js/model.js";
 import { averageAttendance, averageRedemption, cancellations, droppedWeeks, newcomers, soldCards } from "../js/stats.js";
 import { plainRows, workbookBytes, workbookSheets } from "../js/excel.js";
@@ -59,14 +60,39 @@ function attend(state, personId, count, start = { year: 2026, week: 10 }) {
   return next;
 }
 
-test("Löschen entfernt die Person, ihre Karten und Termine", () => {
+test("Löschen anonymisiert die Person und behält Karten sowie Termine", () => {
   const state = emptyState();
   const built = person(state, { firstName: "Ida", lastName: "Weg" });
   built.state = attend(built.state, built.person.id, 2);
-  const gone = deleteParticipant(built.state, built.person.id);
-  assert.equal(gone.participants.length, 0);
-  assert.equal(gone.cards.length, 0);
-  assert.equal(gone.attendances.length, 0);
+  const gone = deleteParticipant(built.state, built.person.id, asOf, "2026-05-14");
+  const kept = gone.participants.find((item) => item.id === built.person.id);
+  assert.equal(kept.deleted, true);
+  assert.equal(kept.firstName, "Ida");
+  assert.equal(kept.lastName, "W.");
+  assert.equal(kept.deletedAt, "2026-05-14");
+  assert.equal(kept.archived, true);
+  assert.equal(gone.cards.length, 1);
+  assert.equal(gone.attendances.length, 2);
+  assert.equal(gone.cards[0].closed.byDelete, true);
+  assert.equal(visibleParticipants(gone, asOf).length, 0);
+  assert.equal(participantsForWeek(gone, { year: 2026, week: 11 }).length, 1);
+  assert.equal(participantsForWeek(gone, { year: 2026, week: 20 }).length, 1);
+  assert.equal(participantsForWeek(gone, { year: 2026, week: 21 }).length, 0);
+});
+
+test("Teilnehmerliste einer KW zeigt nur Personen mit Vertrag in dieser Woche", () => {
+  let state = emptyState();
+  const early = person(state, { firstName: "Eva", lastName: "Früh", week: 10 });
+  state = early.state;
+  const late = person(state, { firstName: "Lara", lastName: "Spät", week: 20 });
+  state = late.state;
+  assert.deepEqual(participantsForWeek(state, { year: 2026, week: 12 }).map((row) => row.person.firstName), ["Eva"]);
+  assert.deepEqual(participantsForWeek(state, { year: 2026, week: 22 }).map((row) => row.person.firstName), ["Eva", "Lara"]);
+  state = setPause(state, early.card.id, { startYear: 2026, startWeek: 12, weeks: 2, reason: "verletzt" }).state;
+  assert.equal(participantsForWeek(state, { year: 2026, week: 12 })[0].evaluation.paused, true);
+  state = deleteParticipant(state, late.person.id, { year: 2026, week: 22 }, "2026-05-27");
+  assert.equal(participantsForWeek(state, { year: 2026, week: 22 }).some((row) => row.person.firstName === "Lara"), true);
+  assert.equal(participantsForWeek(state, { year: 2026, week: 23 }).some((row) => row.person.firstName === "Lara"), false);
 });
 
 test("Namen stehen nach Vornamen", () => {
