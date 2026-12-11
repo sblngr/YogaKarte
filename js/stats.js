@@ -31,6 +31,33 @@ export function averageRedemption(state, year) {
   return { average: Math.round((sum / rows.length) * 10) / 10, count: rows.length };
 }
 
+export function averageAttendance(state, year) {
+  const sessions = new Map();
+  for (const item of state.attendances) {
+    if (item.year !== year) continue;
+    const id = `${item.week}|${item.slotId}`;
+    sessions.set(id, { slotId: item.slotId, count: (sessions.get(id)?.count || 0) + 1 });
+  }
+  for (const item of state.closedSessions || []) {
+    const id = `${item.week}|${item.slotId}`;
+    if (item.year === year && !sessions.has(id)) sessions.set(id, { slotId: item.slotId, count: 0 });
+  }
+  for (const item of state.ausfall) {
+    if (item.year !== year) continue;
+    for (const [id, session] of sessions) {
+      if (id.startsWith(`${item.week}|`) && (!item.slotId || item.slotId === session.slotId)) sessions.delete(id);
+    }
+  }
+  const all = [...sessions.values()];
+  if (!all.length) return null;
+  const mean = (list) => Math.round((list.reduce((sum, item) => sum + item.count, 0) / list.length) * 10) / 10;
+  const bySlot = state.settings.slots
+    .map((slot) => ({ slot, list: all.filter((item) => item.slotId === slot.id) }))
+    .filter((row) => row.list.length)
+    .map((row) => ({ slot: row.slot, average: mean(row.list), sessions: row.list.length }));
+  return { average: mean(all), sessions: all.length, bySlot };
+}
+
 export function newcomers(state, year) {
   return state.participants
     .filter((person) => person.startYear === year)

@@ -39,7 +39,7 @@ import {
   sessionClosed,
   toggleSessionClosed,
 } from "./js/model.js";
-import { averageRedemption, cancellations, droppedWeeks, newcomers, soldCards, yearsInState } from "./js/stats.js";
+import { averageAttendance, averageRedemption, cancellations, droppedWeeks, newcomers, soldCards, yearsInState } from "./js/stats.js";
 import { importSheets } from "./js/importExcel.js";
 import { checkCode, forgetKey, isProtected, loadRecord, protect, saveState, unlock, unprotect, wipe } from "./js/store.js";
 import { isSealed, isValidCode } from "./js/vault.js";
@@ -344,15 +344,17 @@ function statsView() {
   const fresh = newcomers(db, statYear);
   const stops = cancellations(db, statYear);
   const drops = droppedWeeks(db, statYear);
+  const perDay = averageAttendance(db, statYear);
   return `${top("Statistik")}
     <div class="year-row"><label for="stat-year">Kalenderjahr</label>
     <select id="stat-year" data-action="stat-year">${years.map((year) => `<option value="${year}" ${year === statYear ? "selected" : ""}>${year}</option>`).join("") || `<option value="${statYear}">${statYear}</option>`}</select></div>
     <div class="stat-grid">
-      <div class="stat-card"><span class="stat-number">${soldCards(db, statYear).length}</span><span class="muted">verkaufte Karten, laufende mitgezählt</span></div>
+      <div class="stat-card"><span class="stat-number">${soldCards(db, statYear).length}</span><span class="muted">${soldCards(db, statYear).length === 1 ? "verkaufte Karte" : "verkaufte Karten"}, laufende mitgezählt</span></div>
       <div class="stat-card"><span class="stat-number">${average ? average.average.toLocaleString("de-DE") : "–"}</span><span class="muted">Wochen durchschnittliche Einlösung${average ? `, ${average.count} ${average.count === 1 ? "Karte" : "Karten"}` : ""}</span></div>
+      <div class="stat-card wide"><span class="stat-number">${perDay ? perDay.average.toLocaleString("de-DE") : "–"}</span><span class="muted">Teilnehmer pro Trainingstag im Durchschnitt${perDay ? `, ${perDay.sessions} ${perDay.sessions === 1 ? "Trainingstag" : "Trainingstage"}${perDay.bySlot.length > 1 ? ` · ${perDay.bySlot.map((row) => `${escapeHtml(weekdays[row.slot.weekday - 1].slice(0, 2))} ${row.average.toLocaleString("de-DE")}`).join(" · ")}` : ""}` : ". Gezählt werden Termine mit Datum."}</span></div>
     </div>
-    <section class="panel"><h2>${fresh.length} ${fresh.length === 1 ? "Neuzugang" : "Neuzugänge"}</h2><ul class="terms">${fresh.map((person) => `<li>${escapeHtml(personName(person))}, Start KW ${person.startWeek}</li>`).join("") || "<li class=\"muted\">Keine</li>"}</ul></section>
-    <section class="panel"><h2>${stops.length} ${stops.length === 1 ? "Kündigung" : "Kündigungen"}</h2><ul class="terms">${stops.map((row) => `<li>${escapeHtml(personName(row.person))}${row.week ? `, KW ${row.week}` : ""}</li>`).join("") || "<li class=\"muted\">Keine</li>"}</ul></section>
+    <details class="panel fold"><summary>${fresh.length} ${fresh.length === 1 ? "Neuzugang" : "Neuzugänge"}</summary><ul class="terms">${fresh.map((person) => `<li>${escapeHtml(personName(person))}, Start KW ${person.startWeek}</li>`).join("") || "<li class=\"muted\">Keine</li>"}</ul></details>
+    <details class="panel fold"><summary>${stops.length} ${stops.length === 1 ? "Kündigung" : "Kündigungen"}</summary><ul class="terms">${stops.map((row) => `<li>${escapeHtml(personName(row.person))}${row.week ? `, KW ${row.week}` : ""}</li>`).join("") || "<li class=\"muted\">Keine</li>"}</ul></details>
     <section class="panel"><h2>Ausgefallene Wochen</h2><p class="muted">${drops.map((item) => `KW ${item.week}`).join(", ") || "Keine ganze Woche"}</p></section>`;
 }
 
@@ -541,7 +543,7 @@ function historyBlock(cards) {
   const runtimes = cards.map((card) => anzahlKw(card, successorOf(db, card))).filter((weeks) => weeks != null);
   const average = runtimes.length ? Math.round((runtimes.reduce((sum, weeks) => sum + weeks, 0) / runtimes.length) * 10) / 10 : null;
   const averageLine = average == null ? "" : `<p class="muted">Durchschnittliche Laufzeit ${average.toLocaleString("de-DE")} Wochen${runtimes.length < cards.length ? `, aus ${runtimes.length} verlängerten ${runtimes.length === 1 ? "Karte" : "Karten"}` : ""}</p>`;
-  return `<section class="panel"><h2>Abgeschlossene Karten</h2>${averageLine}<ul class="history-links">${cards.map((card) => {
+  return `<section class="panel"><h2>${cards.length} ${cards.length === 1 ? "abgeschlossene Karte" : "abgeschlossene Karten"}</h2>${averageLine}<ul class="history-links">${cards.map((card) => {
     const open = expandedCardId === card.id;
     const visits = db.attendances.filter((item) => item.cardId === card.id && !item.pendingNext);
     const endLabel = { renewed: "verlängert", expired: "abgelaufen", ended: "gekündigt" }[card.closed.reason] || "abgeschlossen";

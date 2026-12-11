@@ -28,7 +28,7 @@ import {
   undoPayment,
   visibleParticipants,
 } from "../js/model.js";
-import { averageRedemption, cancellations, droppedWeeks, newcomers, soldCards } from "../js/stats.js";
+import { averageAttendance, averageRedemption, cancellations, droppedWeeks, newcomers, soldCards } from "../js/stats.js";
 import { plainRows, workbookBytes, workbookSheets } from "../js/excel.js";
 
 const asOf = { year: 2026, week: 20 };
@@ -202,6 +202,24 @@ test("Trainingstag abschließen und zum Bearbeiten wieder öffnen", () => {
   const reopened = toggleSessionClosed(closed, week, "slot-mi");
   assert.equal(sessionClosed(reopened, 2026, 50, "slot-mi"), false);
   assert.equal(sessionClosed({ ...state, closedSessions: undefined }, 2026, 50, "slot-mi"), false);
+});
+
+test("Durchschnittliche Teilnehmerzahl pro Trainingstag", () => {
+  const state = emptyState();
+  const add = (week, slotId, n) => {
+    for (let i = 0; i < n; i += 1) state.attendances.push({ id: `${week}${slotId}${i}`, cardId: "c", slotId, year: 2026, week, date: "2026-01-01", pendingNext: false });
+  };
+  add(10, "slot-mi", 4);
+  add(10, "slot-do", 2);
+  add(11, "slot-mi", 6);
+  add(12, "slot-mi", 9);
+  state.ausfall.push({ year: 2026, week: 12, slotId: null });
+  state.closedSessions.push({ year: 2026, week: 11, slotId: "slot-do" });
+  const result = averageAttendance(state, 2026);
+  assert.equal(result.sessions, 4);
+  assert.equal(result.average, 3);
+  assert.deepEqual(result.bySlot.map((row) => [row.slot.id, row.average, row.sessions]), [["slot-mi", 5, 2], ["slot-do", 1, 2]]);
+  assert.equal(averageAttendance(state, 2025), null);
 });
 
 function tableCard(recordedVisits, payment = "lastschrift") {
